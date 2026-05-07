@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container" style="max-width: 1200px; margin-top: 50px;">
+    <h1 style="margin-bottom: 20px;">🧠 AI Assistant</h1>
+    
+    <!-- AI Status -->
+    <div style="margin-bottom: 20px;">
+        {% if ai_available %}
+        <span style="background: #d1fae5; color: #059669; padding: 8px 16px; border-radius: 20px; font-size: 14px;">
+            🟢 AI Online - Powered by GPT-4o-mini
+        </span>
+        {% else %}
+        <span style="background: #fee2e2; color: #dc2626; padding: 8px 16px; border-radius: 20px; font-size: 14px;">
+            🔴 AI Offline - Check OPENAI_API_KEY configuration
+        </span>
+        {% endif %}
+    </div>
+
+    <!-- Chat Container -->
+    <div style="display: grid; grid-template-columns: 1fr 300px; gap: 20px;">
+        <!-- Chat Area -->
+        <div class="glass-card" style="display: flex; flex-direction: column; height: 70vh;">
+            <div id="chatMessages" style="flex: 1; overflow-y: auto; padding: 20px; background: #f8fafc; border-radius: 8px; margin-bottom: 15px;">
+                <div style="display: flex; gap: 12px; margin-bottom: 15px;">
+                    <div style="width: 40px; height: 40px; background: linear-gradient(135deg, #667eea, #764ba2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; flex-shrink: 0;">AI</div>
+                    <div style="background: white; padding: 12px 16px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); max-width: 80%;">
+                        <p style="margin: 0;">Hello! I'm your AI Assistant. I can help you with:</p>
+                        <ul style="margin: 8px 0; padding-left: 20px; font-size: 14px; color: #666;">
+                            <li>📦 Inventory analysis and recommendations</li>
+                            <li>📊 Sales trends and retail analytics</li>
+                            <li>🔮 Demand forecasting and ML insights</li>
+                            <li>📄 Document analysis and Q&A</li>
+                        </ul>
+                        <p style="margin: 0; font-size: 14px; color: #666;">What would you like to know about your store?</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Input Area -->
+            <div style="display: flex; gap: 10px;">
+                <input 
+                    type="text" 
+                    id="chatInput" 
+                    placeholder="Ask me anything about your store..." 
+                    style="flex: 1; padding: 12px 16px; border: 2px solid #e5e7eb; border-radius: 8px; font-size: 14px;"
+                    onkeypress="if(event.key==='Enter')sendMessage()"
+                >
+                <button onclick="sendMessage()" class="btn btn-primary" style="padding: 12px 24px;">
+                    Send
+                </button>
+            </div>
+        </div>
+        
+        <!-- Quick Actions Sidebar -->
+        <div class="glass-card" style="height: fit-content;">
+            <h3 style="margin-bottom: 20px; font-size: 16px;">⚡ Quick Actions</h3>
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                <button onclick="quickAsk('Show me inventory status')" class="btn" style="text-align: left; padding: 10px; font-size: 13px; background: #0052eb;">
+                    📦 Inventory Status
+                </button>
+                <button onclick="quickAsk('What are my top selling products?')" class="btn" style="text-align: left; padding: 10px; font-size: 13px; background: #0052eb;">
+                    📊 Top Products
+                </button>
+                <button onclick="quickAsk('Predict sales for next month')" class="btn" style="text-align: left; padding: 10px; font-size: 13px; background: #0052eb;">
+                    🔮 Sales Forecast
+                </button>
+                <button onclick="quickAsk('Which products need reordering?')" class="btn" style="text-align: left; padding: 10px; font-size: 13px; background: #0052eb;">
+                    🔄 Reorder Recommendations
+                </button>
+                <button onclick="quickAsk('Show warehouse analytics')" class="btn" style="text-align: left; padding: 10px; font-size: 13px; background: #0052eb;">
+                    🏭 Warehouse Analytics
+                </button>
+                <button onclick="quickAsk('Analyze customer segments')" class="btn" style="text-align: left; padding: 10px; font-size: 13px; background: #0052eb;">
+                    👥 Customer Segments
+                </button>
+            </div>
+            
+            <div style="margin-top: 20px; padding-top: 15px; border-top: 1px solid #e5e7eb;">
+                <h4 style="font-size: 13px; color: #666; margin-bottom: 10px;">🤖 Agent Status</h4>
+                <div id="agentStatus" style="font-size: 12px; color: #999;">
+                    Loading...
+                </div>
+            </div>
+            
+            <div style="margin-top: 15px;">
+                <button onclick="runHealthCheck()" class="btn" style="width: 100%; padding: 8px; margin-bottom: 10px; font-size: 12px; background: #0052eb;">
+                    🔍 Run AI Health Check
+                </button>
+                <div id="healthCheckResult" style="margin-top: 10px; font-size: 11px;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const chatMessages = document.getElementById('chatMessages');
+const chatInput = document.getElementById('chatInput');
+let isProcessing = false;
+
+function addMessage(text, isUser = false, metadata = {}) {
+    const messageDiv = document.createElement('div');
+    messageDiv.style.cssText = 'display: flex; gap: 12px; margin-bottom: 15px; ' + (isUser ? 'flex-direction: row-reverse;' : '');
+    
+    const avatar = isUser ? 
+        '<div style="width: 40px; height: 40px; background: #3b82f6; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; flex-shrink: 0;">You</div>' :
+        '<div style="width: 40px; height: 40px; background: linear-gradient(135deg, #667eea, #764ba2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; flex-shrink: 0;">AI</div>';
+    
+    const metaHtml = metadata.rag_enhanced ? 
+        '<span style="font-size: 11px; color: #667eea; margin-top: 4px;">🧠 RAG Enhanced</span>' : '';
+    
+    messageDiv.innerHTML = `
+        ${avatar}
+        <div style="background: ${isUser ? '#3b82f6' : 'white'}; color: ${isUser ? 'white' : 'inherit'}; padding: 12px 16px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); max-width: 80%; white-space: pre-wrap;">
+            <p style="margin: 0; line-height: 1.5;">${text}</p>
+            ${metaHtml}
+        </div>
+    `;
+    
+    chatMessages.appendChild(messageDiv);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function addTypingIndicator() {
+    const typingDiv = document.createElement('div');
+    typingDiv.id = 'typingIndicator';
+    typingDiv.style.cssText = 'display: flex; gap: 12px; margin-bottom: 15px;';
+    typingDiv.innerHTML = `
+        <div style="width: 40px; height: 40px; background: linear-gradient(135deg, #667eea, #764ba2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; flex-shrink: 0;">AI</div>
+        <div style="background: white; padding: 12px 16px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+            <span style="display: flex; gap: 4px;">
+                <span style="width: 8px; height: 8px; background: #999; border-radius: 50%; animation: bounce 1s infinite;"></span>
+                <span style="width: 8px; height: 8px; background: #999; border-radius: 50%; animation: bounce 1s infinite 0.2s;"></span>
+                <span style="width: 8px; height: 8px; background: #999; border-radius: 50%; animation: bounce 1s infinite 0.4s;"></span>
+            </span>
+        </div>
+    `;
+    chatMessages.appendChild(typingDiv);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function removeTypingIndicator() {
+    const indicator = document.getElementById('typingIndicator');
+    if (indicator) indicator.remove();
+}
+
+async function sendMessage() {
+    const text = chatInput.value.trim();
+    if (!text || isProcessing) return;
+    
+    isProcessing = true;
+    chatInput.value = '';
+    
+    addMessage(text, true);
+    addTypingIndicator();
+    
+    try {
+        const response = await fetch('/api/admin/ai-assistant/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: text, context: {} })
+        });
+        
+        const data = await response.json();
+        removeTypingIndicator();
+        
+        if (data.success) {
+            addMessage(data.response, false, { rag_enhanced: data.rag_enhanced });
+        } else {
+            // Show specific error messages
+            let errorMsg = data.error || 'Unknown error';
+            let detailedMsg = '';
+            
+            if (data.error_type === 'quota_exceeded') {
+                detailedMsg = `\n\n💡 To fix this:\n1. Go to https://platform.openai.com/account/billing\n2. Add a payment method or purchase credits\n3. Or use a different API key with available credits`;
+            } else if (data.error_type === 'authentication') {
+                detailedMsg = `\n\n💡 Check that OPENAI_API_KEY is set correctly in your .env file`;
+            }
+            
+            addMessage('❌ Error: ' + errorMsg + detailedMsg, false);
+        }
+    } catch (error) {
+        removeTypingIndicator();
+        console.error('Chat error:', error);
+        addMessage('❌ Connection Error: Unable to reach AI service.\n\nPossible causes:\n• Server is restarting\n• Network connection issue\n• API endpoint not found\n\nPlease check console for details.', false);
+    } finally {
+        isProcessing = false;
+    }
+}
+
+function quickAsk(question) {
+    chatInput.value = question;
+    sendMessage();
+}
+
+async function loadAgentStatus() {
+    try {
+        const response = await fetch('/api/admin/agents/status');
+        const data = await response.json();
+
+        const statusDiv = document.getElementById('agentStatus');
+        if (data.agents) {
+            const active = Object.values(data.agents).filter(a => a.status === 'active' || a.status === 'idle').length;
+            const total = Object.keys(data.agents).length;
+
+            const agentIcons = {
+                'inventory': '📦',
+                'retail_analyst': '📊',
+                'ml_insights': '🔮',
+                'document_intelligence': '📄'
+            };
+
+            const agentNames = {
+                'inventory': 'Inventory',
+                'retail_analyst': 'Retail',
+                'ml_insights': 'ML Insights',
+                'document_intelligence': 'Document'
+            };
+
+            statusDiv.innerHTML = `
+                <div style="margin-bottom: 8px;">
+                    <span style="font-weight: 600; color: ${active > 0 ? '#059669' : '#dc2626'};">${active}/${total}</span> agents online
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 4px;">
+                    ${Object.entries(data.agents).map(([name, agent]) => {
+                        const isOnline = agent.status === 'active' || agent.status === 'idle';
+                        const statusColor = isOnline ? '#10b981' : '#ef4444';
+                        const bgColor = isOnline ? '#d1fae5' : '#fee2e2';
+                        return `
+                            <div style="display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: ${bgColor}; border-radius: 6px; font-size: 11px;">
+                                <span style="font-size: 12px;">${agentIcons[name] || '🤖'}</span>
+                                <span style="flex: 1;">${agentNames[name] || name}</span>
+                                <span style="width: 8px; height: 8px; background: ${statusColor}; border-radius: 50%;"></span>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        }
+    } catch (error) {
+        document.getElementById('agentStatus').innerHTML = '<span style="color: #dc2626;">⚠️ Unable to load agent status</span>';
+    }
+}
+
+async function runHealthCheck() {
+    const resultDiv = document.getElementById('healthCheckResult');
+    resultDiv.innerHTML = '<span style="color: #666;">Running diagnostics...</span>';
+    
+    try {
+        const response = await fetch('/api/admin/ai-health');
+        const data = await response.json();
+        
+        let html = '<div style="background: #f8fafc; padding: 10px; border-radius: 6px;">';
+        
+        // LLM Service
+        const llm = data.services?.llm_service;
+        if (llm) {
+            if (llm.available) {
+                html += '<div style="color: #059669; margin-bottom: 4px;">✅ LLM Service: Online</div>';
+                html += `<div style="color: #666; font-size: 10px;">Model: ${llm.model}</div>`;
+            } else {
+                html += '<div style="color: #dc2626; margin-bottom: 4px;">❌ LLM Service: Offline</div>';
+                if (!llm.api_key_configured) {
+                    html += '<div style="color: #dc2626; font-size: 10px;">⚠️ API Key not configured</div>';
+                }
+            }
+        } else {
+            html += '<div style="color: #dc2626;">❌ LLM Service: Not Initialized</div>';
+        }
+        
+        // Vector Store
+        const vs = data.services?.vectorstore;
+        if (vs?.available) {
+            html += '<div style="color: #059669; margin-top: 4px;">✅ Vector Store: Online</div>';
+        } else {
+            html += '<div style="color: #dc2626; margin-top: 4px;">❌ Vector Store: Offline</div>';
+        }
+        
+        // Agents
+        const agents = data.services?.agents;
+        if (agents?.agents) {
+            const active = Object.values(agents.agents).filter(a => a.status === 'active' || a.status === 'idle').length;
+            html += `<div style="color: ${active > 0 ? '#059669' : '#dc2626'}; margin-top: 4px;">${active > 0 ? '✅' : '❌'} Agents: ${active}/${Object.keys(agents.agents).length} online</div>`;
+        }
+        
+        html += '</div>';
+        resultDiv.innerHTML = html;
+        
+    } catch (error) {
+        resultDiv.innerHTML = '<span style="color: #dc2626;">❌ Health check failed. Check console.</span>';
+        console.error('Health check error:', error);
+    }
+}
+
+// Load agent status on page load
+loadAgentStatus();
+
+// Add bounce animation
+const style = document.createElement('style');
+style.textContent = `
+    @keyframes bounce {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-4px); }
+    }
+`;
+document.head.appendChild(style);
+</script>
+{% endblock %}

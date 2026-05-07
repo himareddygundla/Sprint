@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="container section">
+    <div class="section-head">
+        <h2>Order Details</h2>
+        <p>Order ID: <strong>{{ order.order_number }}</strong> | Tracking ID: <strong>{{ order.tracking_id }}</strong></p>
+    </div>
+    <div class="detail-card order-detail-card">
+        <div class="grid-two info-grid">
+            <div>
+                <p><strong>Status:</strong> {{ order.status }}</p>
+                <p><strong>Amount:</strong> ₹{{ '%.0f'|format(order.total_amount) }}</p>
+                <p><strong>Payment Method:</strong> {{ order.payment_method }}</p>
+                <p><strong>Payment Status:</strong> {{ order.payment_status }}</p>
+                <p><strong>Return Status:</strong> {{ order.return_status }}</p>
+                {% if order.payment_reference %}<p><strong>Payment Ref:</strong> {{ order.payment_reference }}</p>{% endif %}
+            </div>
+            <div>
+                <p><strong>Delivery Address:</strong> {{ order.address }}, {{ order.city }}, {{ order.state }} - {{ order.pincode }}</p>
+                {% if order.cancel_reason %}<p><strong>Cancel Reason:</strong> {{ order.cancel_reason }}</p>{% endif %}
+            </div>
+        </div>
+        <div class="section-head compact-head"><h3>Track Order</h3></div>
+        <div class="timeline-flow">
+            {% for step in timeline %}
+            <div class="timeline-step {% if step.done %}done{% endif %} {% if step.active %}active{% endif %}">
+                <div class="timeline-dot"></div>
+                <span>{{ step.label }}</span>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="order-actions-inline order-detail-actions">
+            <a class="btn btn-outline" href="/orders">Back to Orders</a>
+            <a class="btn" href="/orders/{{ order.order_number }}/invoice.txt">Download Invoice</a>
+        </div>
+        {% if order.status == "Delivered" and order.return_status == "Not Requested" %}
+        <form method="post" action="/orders/{{ order.order_number }}/return" class="stack-form cancel-box">
+            <button class="btn danger-btn" type="submit">Request Return</button>
+        </form>
+        {% endif %}
+
+        <h3>Items</h3>
+        {% for item in order.items %}
+        <div class="line-item">
+            <span>{{ item.product_name }} ({{ item.size }}) × {{ item.quantity }}</span>
+            <strong>₹{{ '%.0f'|format(item.unit_price * item.quantity) }}</strong>
+        </div>
+        {% endfor %}
+
+        {% if order.status not in ['Delivered', 'Cancelled'] %}
+        <form method="post" action="/orders/{{ order.order_number }}/cancel" class="stack-form cancel-box">
+            <textarea name="cancel_reason" placeholder="Reason for cancellation" required></textarea>
+            <button class="btn danger-btn" type="submit">Cancel Order</button>
+        </form>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
