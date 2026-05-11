@@ -1,0 +1,22 @@
+{% macro product_card(product, fallback_image) %}
+<article class="product-card glow-card" data-product-card data-name="{{ product.name|lower }}" data-category="{{ product.category|lower }}" data-description="{{ product.description|lower }}" data-rating="{{ product.rating or (4.1 + (product.id % 8) / 10) }}" data-price="{{ product.discount_price or product.price }}">
+    <img src="{{ product.image or fallback_image }}" alt="{{ product.name }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';" />
+    <div class="product-info">
+        <span class="category">{{ product.category }}{% if product.subcategory %} / {{ product.subcategory }}{% endif %}</span>
+        <h3>{{ product.name }}</h3>
+        <p>{{ product.description[:96] }}{% if product.description|length > 96 %}...{% endif %}</p>
+        <div class="product-rating">&#9733; {{ '%.1f'|format(product.rating or (4.1 + (product.id % 8) / 10)) }} rating</div>
+        <span class="delivery-chip">{{ product.delivery_info or 'Fast delivery' }}</span>
+        <div class="product-meta">
+            <strong>&#8377;{{ '%.0f'|format(product.discount_price or product.price) }}</strong>
+            {% if product.discount_price %}<span class="strike-price">&#8377;{{ '%.0f'|format(product.price) }}</span>{% endif %}
+            <span>Stock: {{ product.stock }}</span>
+        </div>
+        <div class="product-tools">
+            <a class="btn" href="/product/{{ product.id }}">View Details</a>
+            <form method="post" action="/wishlist/add/{{ product.id }}"><button class="btn btn-outline" type="submit">Wishlist</button></form>
+            <form method="post" action="/cart/add/{{ product.id }}"><button class="btn btn-outline" type="submit">Cart</button></form>
+        </div>
+    </div>
+</article>
+{% endmacro %}

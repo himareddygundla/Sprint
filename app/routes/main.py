@@ -39,7 +39,7 @@ from app.services.chatbot import chatbot
 from app.services.mongo_service import mongo_service
 from app.services.rag_service import KB_DIR, rag_service
 from app.services.product_search_service import product_search_service
-from app.services.product_service import build_product_query, paginate, product_to_dict, product_rating, effective_price, decode_json_field
+from app.services.product_service import build_product_query, category_from_slug, category_links, paginate, product_to_dict, product_rating, effective_price, decode_json_field
 from app.services.product_images import fallback_image_for, safe_gallery, safe_product_image
 from app.services.customer_support_agent import customer_support_agent
 from app.services.document_search_service import user_document_search_service
@@ -146,6 +146,10 @@ def _with_safe_images(products):
     for product in products or []:
         product.image = safe_product_image(product)
     return products
+
+
+def _product_categories(db: Session) -> list[str]:
+    return [row[0] for row in db.query(Product.category).distinct().order_by(Product.category).all() if row[0]]
 
 
 def _optional_float(value):
@@ -261,7 +265,7 @@ def home(
     page_data = paginate(product_query, page=page, per_page=24)
     products = _with_safe_images(page_data["products"])
     all_products = _with_safe_images(db.query(Product).order_by(Product.stock.desc(), Product.created_at.desc()).limit(40).all())
-    categories = [row[0] for row in db.query(Product.category).distinct().order_by(Product.category).all()]
+    categories = _product_categories(db)
     recommended = _with_safe_images(get_recommended_products(db, 8))
     new_arrivals = _with_safe_images(db.query(Product).order_by(Product.created_at.desc(), Product.id.desc()).limit(8).all())
     best_sellers = _with_safe_images(db.query(Product).order_by(Product.stock.desc(), Product.price.desc()).limit(8).all())
@@ -273,6 +277,7 @@ def home(
             "products": products,
             "all_products": all_products,
             "categories": categories,
+            "category_links": category_links(categories),
             "selected_category": category,
             "selected_sort": sort,
             "min_price": min_price_value,
@@ -287,6 +292,61 @@ def home(
             "new_arrivals": new_arrivals,
             "best_sellers": best_sellers,
             "fallback_image": fallback_image_for(),
+            "user": user,
+            "current_product_id": None,
+        },
+    )
+
+
+@router.get("/category/{category_slug}", response_class=HTMLResponse)
+def category_products(
+    request: Request,
+    category_slug: str,
+    q: str = "",
+    min_price: str = "",
+    max_price: str = "",
+    min_rating: str = "",
+    sort: str = "latest",
+    page: int = 1,
+    db: Session = Depends(get_db),
+):
+    category = category_from_slug(db, category_slug)
+    if not category:
+        raise HTTPException(status_code=404, detail="Category not found")
+
+    user = get_current_user(request, db)
+    min_price_value = _optional_float(min_price)
+    max_price_value = _optional_float(max_price)
+    min_rating_value = _optional_float(min_rating)
+    product_query = build_product_query(db, q, category, min_price_value, max_price_value, min_rating_value, sort)
+    page_data = paginate(product_query, page=page, per_page=24)
+    products = _with_safe_images(page_data["products"])
+    categories = _product_categories(db)
+    recommended = _with_safe_images(
+        db.query(Product)
+        .filter(Product.category == category)
+        .order_by(Product.popularity.desc(), Product.stock.desc(), Product.id.desc())
+        .limit(8)
+        .all()
+    )
+
+    return templates.TemplateResponse(
+        "category.html",
+        {
+            "request": request,
+            "products": products,
+            "categories": categories,
+            "category_links": category_links(categories),
+            "selected_category": category,
+            "category_slug": category_slug,
+            "selected_sort": sort,
+            "min_price": min_price_value,
+            "max_price": max_price_value,
+            "min_rating": min_rating_value,
+            "pagination": page_data,
+            "search_query": q,
+            "recommended": recommended,
+            "fallback_image": fallback_image_for(category),
             "user": user,
             "current_product_id": None,
         },
@@ -331,15 +391,38 @@ async def visual_search_upload(request: Request, file: UploadFile = File(...), d
     products = _with_safe_images(db.query(Product).order_by(Product.created_at.desc()).all())
     visual_results = search_visual_matches(db, visual_query)
     recommended = get_recommended_products(db, 4)
+    categories = _product_categories(db)
+    page_data = {
+        "products": products,
+        "page": 1,
+        "per_page": len(products),
+        "total": len(products),
+        "pages": 1,
+        "has_next": False,
+    }
 
     return templates.TemplateResponse(
         "index.html",
         {
             "request": request,
             "products": products,
+            "all_products": products,
+            "categories": categories,
+            "category_links": category_links(categories),
+            "selected_category": "",
+            "selected_sort": "latest",
+            "min_price": None,
+            "max_price": None,
+            "min_rating": None,
+            "pagination": page_data,
             "visual_query": visual_query,
             "visual_results": visual_results,
-            "recommended": recommended,
+            "search_query": visual_query,
+            "semantic_results": [],
+            "recommended": _with_safe_images(recommended),
+            "new_arrivals": products[:8],
+            "best_sellers": products[:8],
+            "fallback_image": fallback_image_for(),
             "user": user,
             "uploaded_image": f"/app/uploads/{safe_name}",
             "current_product_id": None,

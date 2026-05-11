@@ -112,7 +112,7 @@
         <h3>{{ item.name }}</h3>
         <div class="product-rating">★ {{ '%.1f'|format(item.rating or (4.1 + (item.id % 8) / 10)) }}</div>
         <div class="product-meta"><strong>₹{{ '%.0f'|format(item.discount_price or item.price) }}</strong><span>Stock: {{ item.stock }}</span></div>
-        <a class="btn" href="/product/{{ item.id }}">View Product</a>
+        <a class="btn" href="/product/{{ item.id }}">View Details</a>
       </div>
     </article>
     {% endfor %}

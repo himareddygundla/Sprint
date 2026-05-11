@@ -1,26 +1,5 @@
 {% extends 'base.html' %}
-{% macro product_card(product) %}
-<article class="product-card glow-card" data-product-card data-name="{{ product.name|lower }}" data-category="{{ product.category|lower }}" data-description="{{ product.description|lower }}" data-rating="{{ product.rating or (4.1 + (product.id % 8) / 10) }}" data-price="{{ product.discount_price or product.price }}">
-    <img src="{{ product.image or fallback_image }}" alt="{{ product.name }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';" />
-    <div class="product-info">
-        <span class="category">{{ product.category }}{% if product.subcategory %} / {{ product.subcategory }}{% endif %}</span>
-        <h3>{{ product.name }}</h3>
-        <p>{{ product.description[:96] }}{% if product.description|length > 96 %}...{% endif %}</p>
-        <div class="product-rating">★ {{ '%.1f'|format(product.rating or (4.1 + (product.id % 8) / 10)) }} rating</div>
-        <span class="delivery-chip">{{ product.delivery_info or 'Fast delivery' }}</span>
-        <div class="product-meta">
-            <strong>₹{{ '%.0f'|format(product.discount_price or product.price) }}</strong>
-            {% if product.discount_price %}<span class="strike-price">₹{{ '%.0f'|format(product.price) }}</span>{% endif %}
-            <span>Stock: {{ product.stock }}</span>
-        </div>
-        <div class="product-tools">
-            <a class="btn" href="/product/{{ product.id }}">View</a>
-            <form method="post" action="/wishlist/add/{{ product.id }}"><button class="btn btn-outline" type="submit">Wishlist</button></form>
-            <form method="post" action="/cart/add/{{ product.id }}"><button class="btn btn-outline" type="submit">Cart</button></form>
-        </div>
-    </div>
-</article>
-{% endmacro %}
+{% from '_product_card.html' import product_card %}
 
 {% block content %}
 <section class="storefront-band">
@@ -45,10 +24,10 @@
         </div>
     </div>
     <div class="category-rail">
-        {% for cat in ['Fashion','Electronics','Home & Living','Skin Care','Footwear','Watches','Accessories','Grocery','Sports','Kids Wear'] %}
-        <a href="/?category={{ cat }}#catalog" class="category-tile">
-            <div class="category-icon">{{ cat[:2].upper() }}</div>
-            <strong>{{ cat }}</strong>
+        {% for item in category_links %}
+        <a href="/category/{{ item.slug }}" class="category-tile" aria-label="Browse {{ item.name }} products">
+            <div class="category-icon">{{ item.name[:2].upper() }}</div>
+            <strong>{{ item.name }}</strong>
             <p style="margin:6px 0 0;">Explore new arrivals</p>
         </a>
         {% endfor %}
@@ -92,7 +71,7 @@
     </form>
     <div id="catalogGrid" class="product-grid">
         {% for product in products %}
-            {{ product_card(product) }}
+            {{ product_card(product, fallback_image) }}
         {% else %}
             <div class="detail-card"><p>No products matched your filters. Try a broader keyword.</p></div>
         {% endfor %}
@@ -113,7 +92,7 @@
     </div>
     <div class="product-grid mini-grid">
         {% for product in recommended %}
-            {{ product_card(product) }}
+            {{ product_card(product, fallback_image) }}
         {% endfor %}
     </div>
 </section>
@@ -127,7 +106,7 @@
     </div>
     <div class="product-grid mini-grid">
         {% for product in new_arrivals %}
-            {{ product_card(product) }}
+            {{ product_card(product, fallback_image) }}
         {% endfor %}
     </div>
 </section>
@@ -141,7 +120,7 @@
     </div>
     <div class="product-grid mini-grid">
         {% for product in best_sellers %}
-            {{ product_card(product) }}
+            {{ product_card(product, fallback_image) }}
         {% endfor %}
     </div>
 </section>
@@ -162,8 +141,8 @@
             <div><h4>Social</h4><p>Instagram</p><p>Facebook</p><p>LinkedIn</p></div>
         </div>
         <div class="footer-bottom">
-            <span>© 2026 Fashion Hub Store. All rights reserved.</span>
-            <span>Secure checkout • Fast delivery • AI support</span>
+            <span>&copy; 2026 Fashion Hub Store. All rights reserved.</span>
+            <span>Secure checkout &bull; Fast delivery &bull; AI support</span>
         </div>
     </div>
 </footer>
@@ -203,11 +182,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span class="category">${product.category} / ${product.subcategory || 'General'}</span>
                     <h3>${product.name}</h3>
                     <p>${(product.description || '').slice(0, 96)}</p>
-                    <div class="product-rating">★ ${Number(product.rating || 4.3).toFixed(1)} rating</div>
+                    <div class="product-rating">&#9733; ${Number(product.rating || 4.3).toFixed(1)} rating</div>
                     <span class="delivery-chip">${product.delivery_info || 'Fast delivery'}</span>
-                    <div class="product-meta"><strong>₹${Math.round(product.effective_price || product.price)}</strong><span>Stock: ${product.stock}</span></div>
+                    <div class="product-meta"><strong>&#8377;${Math.round(product.effective_price || product.price)}</strong><span>Stock: ${product.stock}</span></div>
                     <div class="product-tools">
-                        <a class="btn" href="/product/${product.id}">View</a>
+                        <a class="btn" href="/product/${product.id}">View Details</a>
                         <form method="post" action="/wishlist/add/${product.id}"><button class="btn btn-outline" type="submit">Wishlist</button></form>
                         <form method="post" action="/cart/add/${product.id}"><button class="btn btn-outline" type="submit">Cart</button></form>
                     </div>

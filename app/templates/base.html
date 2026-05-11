@@ -185,12 +185,12 @@
                     <div class="nav-category-menu">
                         <button class="nav-category-trigger" type="button">Categories</button>
                         <div class="nav-mega-menu">
-                            {% for cat, icon in [
-                                ('Fashion','F'), ('Electronics','E'), ('Home & Living','H'), ('Skin Care','S'),
-                                ('Footwear','B'), ('Watches','W'), ('Accessories','A'), ('Grocery','G'),
-                                ('Sports','SP'), ('Kids Wear','K')
+                            {% for cat, icon, slug in [
+                                ('Fashion','F','fashion'), ('Electronics','E','electronics'), ('Home & Living','H','home-living'), ('Skin Care','S','skin-care'),
+                                ('Footwear','B','footwear'), ('Watches','W','watches'), ('Accessories','A','accessories'), ('Grocery','G','grocery'),
+                                ('Sports','SP','sports'), ('Kids Wear','K','kids-wear')
                             ] %}
-                            <a href="/?category={{ cat }}" class="mega-category-item">
+                            <a href="/category/{{ slug }}" class="mega-category-item">
                                 <span>{{ icon }}</span>
                                 <strong>{{ cat }}</strong>
                             </a>

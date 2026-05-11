@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
 from urllib.parse import quote_plus
 
 
 IMAGE_SIZE_QUERY = "q=80&w=900&h=900&auto=format&fit=crop"
+STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 
 
 def unsplash(photo_id: str) -> str:
@@ -119,6 +121,15 @@ LEGACY_CATEGORY_ALIASES = {
 
 
 FALLBACK_IMAGE = CATEGORY_IMAGE_POOLS["Fashion"][0]
+BROKEN_IMAGE_MARKERS = (
+    "source.unsplash.com",
+    "placeholder",
+    "placehold.co",
+    "via.placeholder",
+    "dummyimage",
+    "example.com",
+    "localhost",
+)
 
 
 def normalized_category(category: str | None) -> str:
@@ -139,9 +150,24 @@ def catalog_images(category: str | None, subcategory: str | None, seed: int, cou
     return [pool[(start + offset) % len(pool)] for offset in range(count)]
 
 
+def is_usable_image(image: str | None) -> bool:
+    image = (image or "").strip()
+    if not image:
+        return False
+    lowered = image.lower()
+    if any(marker in lowered for marker in BROKEN_IMAGE_MARKERS):
+        return False
+    if lowered.startswith("/static/"):
+        local_path = STATIC_DIR / image.removeprefix("/static/").replace("/", "\\")
+        return local_path.is_file()
+    if lowered.startswith("/"):
+        return False
+    return lowered.startswith(("http://", "https://"))
+
+
 def safe_product_image(product) -> str:
     image = (getattr(product, "image", "") or "").strip()
-    if image and "source.unsplash.com" not in image:
+    if is_usable_image(image):
         return image
     return catalog_images(getattr(product, "category", None), getattr(product, "subcategory", None), getattr(product, "id", 0) or 0, 1)[0]
 
@@ -156,7 +182,7 @@ def safe_gallery(product) -> list[str]:
             gallery = [url for url in json.loads(raw) if isinstance(url, str) and url.strip()]
         except (TypeError, ValueError):
             gallery = []
-    cleaned = [url for url in gallery if "source.unsplash.com" not in url]
+    cleaned = [url.strip() for url in gallery if is_usable_image(url)]
     if cleaned:
         return cleaned
     return catalog_images(getattr(product, "category", None), getattr(product, "subcategory", None), getattr(product, "id", 0) or 0, 3)

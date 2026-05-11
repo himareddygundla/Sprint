@@ -1,0 +1,125 @@
+{% extends 'base.html' %}
+{% from '_product_card.html' import product_card %}
+
+{% block content %}
+<section class="storefront-band category-hero-band">
+    <div class="container storefront-intro">
+        <div>
+            <span class="tag">Category</span>
+            <h1 style="margin:12px 0 8px; font-size:clamp(2rem,4vw,3.2rem);">{{ selected_category }}</h1>
+            <p>{{ pagination.total }} products selected from the {{ selected_category }} catalog.</p>
+        </div>
+        <form class="visual-search-bar detail-card" action="/category/{{ category_slug }}" method="get" style="min-width:min(420px,100%);" autocomplete="off">
+            <input name="q" value="{{ search_query }}" placeholder="Search within {{ selected_category }}..." />
+            <button class="btn" type="submit">Search</button>
+        </form>
+    </div>
+</section>
+
+<section class="container section" style="padding-top:18px;">
+    <div class="category-chip-row">
+        {% for item in category_links %}
+        <a href="/category/{{ item.slug }}" class="category-chip {% if item.name == selected_category %}active{% endif %}">{{ item.name }}</a>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="container section catalog-browser" id="catalog">
+    <div class="section-head">
+        <div>
+            <h2>{{ selected_category }} Products</h2>
+            <p>Only products from {{ selected_category }} are shown here.</p>
+        </div>
+        {% if search_query or min_price or max_price or min_rating %}
+        <a class="btn btn-outline" href="/category/{{ category_slug }}">Clear Filters</a>
+        {% endif %}
+    </div>
+    <form class="catalog-filters detail-card" action="/category/{{ category_slug }}" method="get">
+        <input name="q" value="{{ search_query }}" placeholder="Search products, color, SKU, subcategory" />
+        <input name="min_price" type="number" min="0" value="{{ min_price or '' }}" placeholder="Min price" />
+        <input name="max_price" type="number" min="0" value="{{ max_price or '' }}" placeholder="Max price" />
+        <select name="min_rating">
+            <option value="">Any rating</option>
+            {% for value in [4, 4.2, 4.5, 4.7] %}
+            <option value="{{ value }}" {% if min_rating == value %}selected{% endif %}>{{ value }}+ rated</option>
+            {% endfor %}
+        </select>
+        <select name="sort">
+            <option value="latest" {% if selected_sort == 'latest' %}selected{% endif %}>Latest</option>
+            <option value="popular" {% if selected_sort == 'popular' %}selected{% endif %}>Popularity</option>
+            <option value="rating" {% if selected_sort == 'rating' %}selected{% endif %}>Top rated</option>
+            <option value="price_asc" {% if selected_sort == 'price_asc' %}selected{% endif %}>Price low to high</option>
+            <option value="price_desc" {% if selected_sort == 'price_desc' %}selected{% endif %}>Price high to low</option>
+        </select>
+        <button class="btn" type="submit">Apply</button>
+    </form>
+    <div id="catalogGrid" class="product-grid">
+        {% for product in products %}
+            {{ product_card(product, fallback_image) }}
+        {% else %}
+            <div class="detail-card"><p>No products matched this category search.</p></div>
+        {% endfor %}
+    </div>
+    {% if pagination.has_next %}
+    <div class="load-more-row">
+        <button id="loadMoreProducts" class="btn btn-outline" type="button" data-next-page="{{ pagination.page + 1 }}">Load More</button>
+    </div>
+    {% endif %}
+</section>
+
+{% if recommended %}
+<section class="container section">
+    <div class="section-head">
+        <div>
+            <h2>Popular in {{ selected_category }}</h2>
+            <p>More picks from this category.</p>
+        </div>
+    </div>
+    <div class="product-grid mini-grid">
+        {% for product in recommended %}
+            {{ product_card(product, fallback_image) }}
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const button = document.getElementById('loadMoreProducts');
+    const grid = document.getElementById('catalogGrid');
+    const filters = document.querySelector('.catalog-filters');
+    if (!button || !grid || !filters) return;
+    button.addEventListener('click', async () => {
+        const page = button.dataset.nextPage;
+        const params = new URLSearchParams(new FormData(filters));
+        params.set('page', page);
+        params.set('limit', '24');
+        params.set('category', '{{ selected_category }}');
+        const response = await fetch(`/api/products/search?${params.toString()}`);
+        const data = await response.json();
+        (data.products || []).forEach(product => {
+            const card = document.createElement('article');
+            card.className = 'product-card glow-card';
+            card.innerHTML = `
+                <img src="${product.thumbnail || product.image}" alt="${product.name}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';" />
+                <div class="product-info">
+                    <span class="category">${product.category} / ${product.subcategory || 'General'}</span>
+                    <h3>${product.name}</h3>
+                    <p>${(product.description || '').slice(0, 96)}</p>
+                    <div class="product-rating">&#9733; ${Number(product.rating || 4.3).toFixed(1)} rating</div>
+                    <span class="delivery-chip">${product.delivery_info || 'Fast delivery'}</span>
+                    <div class="product-meta"><strong>&#8377;${Math.round(product.effective_price || product.price)}</strong><span>Stock: ${product.stock}</span></div>
+                    <div class="product-tools">
+                        <a class="btn" href="/product/${product.id}">View Details</a>
+                        <form method="post" action="/wishlist/add/${product.id}"><button class="btn btn-outline" type="submit">Wishlist</button></form>
+                        <form method="post" action="/cart/add/${product.id}"><button class="btn btn-outline" type="submit">Cart</button></form>
+                    </div>
+                </div>`;
+            grid.appendChild(card);
+        });
+        if (data.has_next) button.dataset.nextPage = Number(page) + 1;
+        else button.remove();
+    });
+});
+</script>
+{% endblock %}

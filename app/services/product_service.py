@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from math import ceil
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -10,6 +11,22 @@ from app.services.product_images import safe_gallery, safe_product_image
 
 
 ALLOWED_SORTS = {"latest", "price_asc", "price_desc", "rating", "popular"}
+
+
+def category_slug(category: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", (category or "").strip().lower())
+    return slug.strip("-") or "category"
+
+
+def category_links(categories: list[str]) -> list[dict]:
+    return [{"name": category, "slug": category_slug(category)} for category in categories if category]
+
+
+def category_from_slug(db: Session, slug: str) -> str | None:
+    for category in [row[0] for row in db.query(Product.category).distinct().all()]:
+        if category_slug(category) == slug:
+            return category
+    return None
 
 
 def effective_price(product: Product) -> float:
