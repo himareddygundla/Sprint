@@ -229,4 +229,16 @@ def get_current_user(request: Request, db: Session):
     if not user_id:
         return None
 
+    session_id = payload.get("session_id")
+    if session_id:
+        session = db.query(Session).filter(
+            Session.session_id == session_id,
+            Session.user_id == user_id,
+            Session.is_active == True
+        ).first()
+        if not session:
+            return None
+        session.last_activity = datetime.utcnow()
+        db.commit()
+
     return db.query(User).filter(User.id == user_id).first()

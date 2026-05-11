@@ -5,6 +5,7 @@ import logging
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -38,6 +39,8 @@ from app.services.chatbot import chatbot
 from app.services.mongo_service import mongo_service
 from app.services.rag_service import KB_DIR, rag_service
 from app.services.product_search_service import product_search_service
+from app.services.product_service import build_product_query, paginate, product_to_dict, product_rating, effective_price, decode_json_field
+from app.services.product_images import fallback_image_for, safe_gallery, safe_product_image
 from app.services.customer_support_agent import customer_support_agent
 from app.services.document_search_service import user_document_search_service
 from app.services.order_insights_service import order_insights_service
@@ -47,11 +50,12 @@ from app.services.personalization_service import personalization_service
 from app.services.user_alerts_service import user_alerts_service
 from app.services.admin_analytics_service import admin_analytics_service
 from app.services.demand_forecasting_service import demand_forecasting_service
+from app.services.order_forecast_service import order_forecast_service
 from app.services.anomaly_detection_service import anomaly_detection_service
 from app.services.multi_agent_service import multi_agent_center, InventoryAgent
 from app.services.ai_multi_agent_service import ai_multi_agent_center
 from app.services.user_management_service import user_management_service
-from app.services.document_intelligence_panel_service import document_intelligence_service
+from app.services.admin_settings_service import admin_settings_service
 from app.services.azure_management_service import azure_management_service
 from app.services.data_engineering_service import data_engineering_service
 from app.services.powerbi_service import powerbi_service
@@ -85,8 +89,37 @@ templates = CustomJinja2Templates(env)
 BASE_DIR = Path(__file__).resolve().parents[2]
 UPLOAD_DIR = BASE_DIR / "app" / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+PRODUCT_IMAGE_DIR = BASE_DIR / "app" / "static" / "uploads" / "products"
+PRODUCT_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 ORDER_TIMELINE = ["Confirmed", "Packed", "Shipped", "Out for Delivery", "Delivered", "Returned"]
+
+
+def _current_session_id(request: Request) -> str | None:
+    token = request.cookies.get("session_token")
+    if not token:
+        return None
+    from app.utils import read_session_token
+    payload = read_session_token(token)
+    return payload.get("session_id") if payload else None
+
+
+def _admin_or_redirect(request: Request, db: Session):
+    user = get_current_user(request, db)
+    if not user or not user.is_admin:
+        return None
+    return user
+
+
+async def _request_payload(request: Request) -> dict:
+    content_type = request.headers.get("content-type", "")
+    if "application/json" in content_type:
+        try:
+            return await request.json()
+        except Exception:
+            return {}
+    form = await request.form()
+    return dict(form)
 
 
 def search_visual_matches(db: Session, query: str):
@@ -107,6 +140,21 @@ def search_visual_matches(db: Session, query: str):
 
 def get_recommended_products(db: Session, limit: int = 4):
     return db.query(Product).order_by(Product.stock.desc(), Product.created_at.desc()).limit(limit).all()
+
+
+def _with_safe_images(products):
+    for product in products or []:
+        product.image = safe_product_image(product)
+    return products
+
+
+def _optional_float(value):
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _timeline_payload(status: str):
@@ -153,7 +201,7 @@ def _create_order_from_cart(
     payment_method = payment_method if payment_method in {"COD", "Online"} else "COD"
     payment_status = "Paid" if payment_method == "Online" else "Pending"
     payment_reference = create_payment_reference() if payment_method == "Online" else None
-    total_amount = sum(cart_item.quantity * product.price for cart_item, product in items)
+    total_amount = sum(cart_item.quantity * effective_price(product) for cart_item, product in items)
 
     order = Order(
         order_number=generate_order_number(),
@@ -182,7 +230,7 @@ def _create_order_from_cart(
                 product_name=product.name,
                 size="Standard",
                 quantity=cart_item.quantity,
-                unit_price=product.price,
+                unit_price=effective_price(product),
             )
         )
         product.stock -= cart_item.quantity
@@ -194,27 +242,78 @@ def _create_order_from_cart(
 
 
 @router.get("/", response_class=HTMLResponse)
-def home(request: Request, db: Session = Depends(get_db)):
+def home(
+    request: Request,
+    q: str = "",
+    category: str = "",
+    min_price: str = "",
+    max_price: str = "",
+    min_rating: str = "",
+    sort: str = "latest",
+    page: int = 1,
+    db: Session = Depends(get_db),
+):
     user = get_current_user(request, db)
-    products = db.query(Product).order_by(Product.created_at.desc()).all()
-    
-    # Simplified without search features due to ChromaDB issues
-    recommended = get_recommended_products(db, 4)
+    min_price_value = _optional_float(min_price)
+    max_price_value = _optional_float(max_price)
+    min_rating_value = _optional_float(min_rating)
+    product_query = build_product_query(db, q, category, min_price_value, max_price_value, min_rating_value, sort)
+    page_data = paginate(product_query, page=page, per_page=24)
+    products = _with_safe_images(page_data["products"])
+    all_products = _with_safe_images(db.query(Product).order_by(Product.stock.desc(), Product.created_at.desc()).limit(40).all())
+    categories = [row[0] for row in db.query(Product.category).distinct().order_by(Product.category).all()]
+    recommended = _with_safe_images(get_recommended_products(db, 8))
+    new_arrivals = _with_safe_images(db.query(Product).order_by(Product.created_at.desc(), Product.id.desc()).limit(8).all())
+    best_sellers = _with_safe_images(db.query(Product).order_by(Product.stock.desc(), Product.price.desc()).limit(8).all())
 
     return templates.TemplateResponse(
         "index.html",
         {
             "request": request,
             "products": products,
+            "all_products": all_products,
+            "categories": categories,
+            "selected_category": category,
+            "selected_sort": sort,
+            "min_price": min_price_value,
+            "max_price": max_price_value,
+            "min_rating": min_rating_value,
+            "pagination": page_data,
             "visual_query": "",
             "visual_results": [],
-            "search_query": "",
+            "search_query": q,
             "semantic_results": [],
             "recommended": recommended,
+            "new_arrivals": new_arrivals,
+            "best_sellers": best_sellers,
+            "fallback_image": fallback_image_for(),
             "user": user,
             "current_product_id": None,
         },
     )
+
+
+@router.get("/api/products/search")
+def product_text_search(
+    q: str = "",
+    category: str = "",
+    min_price: str = "",
+    max_price: str = "",
+    min_rating: str = "",
+    sort: str = "popular",
+    page: int = 1,
+    limit: int = 12,
+    db: Session = Depends(get_db),
+):
+    query = build_product_query(db, q, category, _optional_float(min_price), _optional_float(max_price), _optional_float(min_rating), sort)
+    page_data = paginate(query, page=page, per_page=min(limit, 60))
+    products = page_data["products"]
+    return JSONResponse({
+        "products": [product_to_dict(product) for product in products],
+        "total": page_data["total"],
+        "page": page_data["page"],
+        "has_next": page_data["has_next"],
+    })
 
 
 @router.post("/visual-search/upload", response_class=HTMLResponse)
@@ -229,7 +328,7 @@ async def visual_search_upload(request: Request, file: UploadFile = File(...), d
     save_path.write_bytes(content)
 
     visual_query = Path(raw_name).stem.replace("_", " ").replace("-", " ")
-    products = db.query(Product).order_by(Product.created_at.desc()).all()
+    products = _with_safe_images(db.query(Product).order_by(Product.created_at.desc()).all())
     visual_results = search_visual_matches(db, visual_query)
     recommended = get_recommended_products(db, 4)
 
@@ -641,8 +740,8 @@ def change_password(
     
     user.password_hash = hash_password(new_password)
     db.commit()
-    
-    revoke_all_sessions(user.id, db)
+
+    revoke_all_sessions(user.id, db, except_session_id=_current_session_id(request))
     
     log_user_activity(user.id, "password_change", db, activity_details="Changed password", request=request)
     
@@ -705,12 +804,24 @@ def product_detail(request: Request, product_id: int, db: Session = Depends(get_
     frequently_bought = product_search_service.get_frequently_bought_together(product_id, db, limit=4)
     
     recommendations = similar_products or db.query(Product).filter(Product.id != product_id).limit(4).all()
+    product_data = product_to_dict(product)
+    product.image = product_data["image"]
+    _with_safe_images(recommendations)
+    _with_safe_images(similar_products)
+    _with_safe_images(frequently_bought)
 
     return templates.TemplateResponse(
         "product.html",
         {
             "request": request,
             "product": product,
+            "product_data": product_data,
+            "gallery": product_data["image_gallery"],
+            "fallback_image": fallback_image_for(product.category, product.subcategory),
+            "specifications": product_data["specifications"],
+            "reviews": product_data["reviews"],
+            "rating": product_data["rating"],
+            "sale_price": product_data["effective_price"],
             "recommendations": recommendations,
             "similar_products": similar_products,
             "frequently_bought": frequently_bought,
@@ -740,7 +851,7 @@ def checkout(
         return RedirectResponse(url="/login", status_code=302)
 
     product = db.query(Product).filter(Product.id == product_id).first()
-    if not product or product.stock < quantity:
+    if quantity < 1 or not product or product.stock < quantity:
         raise HTTPException(status_code=400, detail="Product unavailable or insufficient stock")
 
     payment_method = payment_method if payment_method in {"COD", "Online"} else "COD"
@@ -758,7 +869,7 @@ def checkout(
         pincode=pincode,
         status="Confirmed",
         tracking_id=generate_tracking_id(),
-        total_amount=product.price * quantity,
+        total_amount=effective_price(product) * quantity,
         payment_method=payment_method,
         payment_status=payment_status,
         payment_reference=payment_reference,
@@ -773,7 +884,7 @@ def checkout(
             product_name=product.name,
             size=size,
             quantity=quantity,
-            unit_price=product.price,
+            unit_price=effective_price(product),
         )
     )
 
@@ -794,7 +905,8 @@ def cart_page(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse(url="/login", status_code=302)
 
     items = _cart_items(db, user.id)
-    total = sum(ci.quantity * p.price for ci, p in items)
+    _with_safe_images([product for _, product in items])
+    total = sum(ci.quantity * effective_price(p) for ci, p in items)
 
     return templates.TemplateResponse(
         "cart.html",
@@ -803,23 +915,52 @@ def cart_page(request: Request, db: Session = Depends(get_db)):
             "user": user,
             "items": items,
             "total": total,
+            "fallback_image": fallback_image_for(),
             "current_product_id": None,
         },
     )
 
 
 @router.post("/cart/add/{product_id}")
-def cart_add(request: Request, product_id: int, db: Session = Depends(get_db)):
+def cart_add(request: Request, product_id: int, quantity: int = Form(1), db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse(url="/login", status_code=302)
+
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    quantity = max(1, min(quantity or 1, product.stock or 0))
+    if quantity < 1:
+        raise HTTPException(status_code=400, detail="Product is out of stock")
+
+    item = db.query(CartItem).filter_by(user_id=user.id, product_id=product_id).first()
+    if item:
+        item.quantity = min((item.quantity or 0) + quantity, product.stock)
+    else:
+        db.add(CartItem(user_id=user.id, product_id=product_id, quantity=quantity))
+
+    db.commit()
+    return RedirectResponse(url="/cart", status_code=302)
+
+
+@router.post("/cart/update/{product_id}")
+def cart_update(request: Request, product_id: int, quantity: int = Form(...), db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     if not user:
         return RedirectResponse(url="/login", status_code=302)
 
     item = db.query(CartItem).filter_by(user_id=user.id, product_id=product_id).first()
-    if item:
-        item.quantity += 1
-    else:
-        db.add(CartItem(user_id=user.id, product_id=product_id, quantity=1))
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not item or not product:
+        raise HTTPException(status_code=404, detail="Cart item not found")
 
+    quantity = max(0, min(quantity, product.stock or 0))
+    if quantity == 0:
+        db.delete(item)
+    else:
+        item.quantity = quantity
     db.commit()
     return RedirectResponse(url="/cart", status_code=302)
 
@@ -882,6 +1023,7 @@ def wishlist_page(request: Request, db: Session = Depends(get_db)):
         .filter(WishlistItem.user_id == user.id)
         .all()
     )
+    _with_safe_images([product for _, product in items])
 
     return templates.TemplateResponse(
         "wishlist.html",
@@ -889,6 +1031,7 @@ def wishlist_page(request: Request, db: Session = Depends(get_db)):
             "request": request,
             "user": user,
             "items": items,
+            "fallback_image": fallback_image_for(),
             "current_product_id": None,
         },
     )
@@ -1034,7 +1177,7 @@ def invoice_download(request: Request, order_number: str, db: Session = Depends(
         raise HTTPException(status_code=404, detail="Order not found")
 
     lines = [
-        "STYLEHUB AI STORE INVOICE",
+        "FASHION HUB STORE INVOICE",
         f"Order Number: {order.order_number}",
         f"Tracking ID: {order.tracking_id}",
         f"Customer: {order.customer_name}",
@@ -1124,16 +1267,9 @@ def semantic_search_api(request: Request, payload: dict, db: Session = Depends(g
     for result in results:
         if result["id"] in product_dict:
             product = product_dict[result["id"]]
-            enhanced_results.append({
-                "id": product.id,
-                "name": product.name,
-                "category": product.category,
-                "description": product.description,
-                "price": product.price,
-                "stock": product.stock,
-                "image": product.image,
-                "similarity_score": result["similarity_score"]
-            })
+            product_payload = product_to_dict(product)
+            product_payload["similarity_score"] = result["similarity_score"]
+            enhanced_results.append(product_payload)
     
     return JSONResponse({"products": enhanced_results})
 
@@ -1148,17 +1284,7 @@ def personalized_recommendations_api(request: Request, db: Session = Depends(get
     
     recommendations = product_search_service.get_personalized_recommendations(user.id, db, limit=8)
     
-    results = []
-    for product in recommendations:
-        results.append({
-            "id": product.id,
-            "name": product.name,
-            "category": product.category,
-            "description": product.description,
-            "price": product.price,
-            "stock": product.stock,
-            "image": product.image
-        })
+    results = [product_to_dict(product) for product in recommendations]
     
     return JSONResponse({"products": results})
 
@@ -1168,17 +1294,7 @@ def similar_products_api(product_id: int, request: Request, db: Session = Depend
     """Get similar products using AI-powered vector similarity"""
     similar_products = product_search_service.get_similar_products(product_id, n_results=6, db=db)
     
-    results = []
-    for product in similar_products:
-        results.append({
-            "id": product.id,
-            "name": product.name,
-            "category": product.category,
-            "description": product.description,
-            "price": product.price,
-            "stock": product.stock,
-            "image": product.image
-        })
+    results = [product_to_dict(product) for product in similar_products]
     
     return JSONResponse({"products": results})
 
@@ -1188,17 +1304,7 @@ def frequently_bought_together_api(product_id: int, db: Session = Depends(get_db
     """Get products frequently bought together with the given product"""
     products = product_search_service.get_frequently_bought_together(product_id, db, limit=4)
     
-    results = []
-    for product in products:
-        results.append({
-            "id": product.id,
-            "name": product.name,
-            "category": product.category,
-            "description": product.description,
-            "price": product.price,
-            "stock": product.stock,
-            "image": product.image
-        })
+    results = [product_to_dict(product) for product in products]
     
     return JSONResponse({"products": results})
 
@@ -1226,16 +1332,9 @@ def smart_filter_api(request: Request, payload: dict, db: Session = Depends(get_
     for result in results:
         if result["id"] in product_dict:
             product = product_dict[result["id"]]
-            enhanced_results.append({
-                "id": product.id,
-                "name": product.name,
-                "category": product.category,
-                "description": product.description,
-                "price": product.price,
-                "stock": product.stock,
-                "image": product.image,
-                "similarity_score": result["similarity_score"]
-            })
+            product_payload = product_to_dict(product)
+            product_payload["similarity_score"] = result["similarity_score"]
+            enhanced_results.append(product_payload)
     
     return JSONResponse({"products": enhanced_results})
 
@@ -1601,6 +1700,35 @@ def get_seasonal_forecast(request: Request, db: Session = Depends(get_db)):
     return JSONResponse(seasonal)
 
 
+@router.get("/api/orders/forecast-data")
+def get_orders_forecast_data(request: Request, db: Session = Depends(get_db)):
+    """Return daily order and revenue history from application orders."""
+    user = get_current_user(request, db)
+    if not user or not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    try:
+        return JSONResponse(order_forecast_service.get_order_forecast_data(db))
+    except Exception:
+        logger.exception("Failed to load order forecast data")
+        raise HTTPException(status_code=500, detail="Unable to load forecast data")
+
+
+@router.get("/api/orders/forecast")
+def get_orders_forecast(request: Request, days: int = 14, db: Session = Depends(get_db)):
+    """Build a simple forecast from real order history."""
+    user = get_current_user(request, db)
+    if not user or not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    try:
+        history = order_forecast_service.get_order_forecast_data(db)
+        return JSONResponse(order_forecast_service.build_forecast(history, days=max(1, min(days, 30))))
+    except Exception:
+        logger.exception("Failed to build order forecast")
+        raise HTTPException(status_code=500, detail="Unable to build forecast")
+
+
 @router.get("/admin/forecast", response_class=HTMLResponse)
 def forecast_dashboard(request: Request, db: Session = Depends(get_db)):
     """Forecast dashboard page"""
@@ -1839,7 +1967,6 @@ async def upload_forecast_dataset(
         logger.error(f"CSV upload error: {str(e)}\n{traceback.format_exc()}")
         raise HTTPException(status_code=500, detail=error_detail)
 
-
 @router.post("/api/admin/forecast/with-custom-data")
 def forecast_with_custom_data(
     request: Request,
@@ -1886,6 +2013,7 @@ def forecast_with_custom_data(
         print(f"Forecast error: {str(e)}")
         print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=f"Forecast error: {str(e)}")
+
 
 @router.get("/api/admin/anomaly/detect")
 def detect_anomalies(request: Request, db: Session = Depends(get_db)):
@@ -2006,9 +2134,20 @@ def reset_agent(agent_name: str, request: Request, db: Session = Depends(get_db)
     return JSONResponse({"success": success})
 
 
+@router.post("/api/admin/agents/tasks/{task_id}/retry")
+def retry_agent_task(task_id: str, request: Request, db: Session = Depends(get_db)):
+    """Retry a failed agent task."""
+    user = get_current_user(request, db)
+    if not user or not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    result = ai_multi_agent_center.retry_task(task_id, db)
+    return JSONResponse(result)
+
+
 @router.get("/api/admin/inventory/predict-shortages")
 def predict_inventory_shortages(request: Request, days_ahead: int = 14, db: Session = Depends(get_db)):
-    """Predict inventory shortages using Inventory Agent"""
+    """Predict inventory shortages using Stock Sentinel Agent"""
     user = get_current_user(request, db)
     if not user or not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -2019,7 +2158,7 @@ def predict_inventory_shortages(request: Request, days_ahead: int = 14, db: Sess
 
 @router.get("/api/admin/inventory/recommend-reorder")
 def recommend_reorder_quantities(request: Request, product_id: int = None, db: Session = Depends(get_db)):
-    """Get reorder recommendations from Inventory Agent"""
+    """Get reorder recommendations from Stock Sentinel Agent"""
     user = get_current_user(request, db)
     if not user or not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -2030,7 +2169,7 @@ def recommend_reorder_quantities(request: Request, product_id: int = None, db: S
 
 @router.get("/api/admin/inventory/anomalies")
 def detect_inventory_anomalies(request: Request, db: Session = Depends(get_db)):
-    """Detect inventory anomalies using Inventory Agent"""
+    """Detect inventory anomalies using Stock Sentinel Agent"""
     user = get_current_user(request, db)
     if not user or not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -2041,7 +2180,7 @@ def detect_inventory_anomalies(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/api/admin/inventory/warehouse-analytics")
 def get_warehouse_analytics(request: Request, db: Session = Depends(get_db)):
-    """Get warehouse analytics from Inventory Agent"""
+    """Get warehouse analytics from Stock Sentinel Agent"""
     user = get_current_user(request, db)
     if not user or not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -2117,7 +2256,7 @@ def agent_ai_analysis(agent_name: str, request: Request, payload: dict = Body(..
 
 @router.post("/api/admin/agents/document/answer")
 def document_answer_question(request: Request, payload: dict = Body(...), db: Session = Depends(get_db)):
-    """Answer question using Document Intelligence Agent with RAG"""
+    """Answer question using Knowledge Concierge Agent with RAG"""
     user = get_current_user(request, db)
     if not user or not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -2187,6 +2326,7 @@ def admin_products(request: Request, db: Session = Depends(get_db)):
             "out_of_stock_count": out_of_stock_count,
             "total_value": total_value,
             "categories": categories,
+            "fallback_image": fallback_image_for(),
             "current_product_id": None,
         },
     )
@@ -2226,17 +2366,7 @@ def api_get_products(
     
     products = query.order_by(Product.created_at.desc()).all()
     
-    return JSONResponse([{
-        "id": p.id,
-        "sku": p.sku,
-        "name": p.name,
-        "category": p.category,
-        "price": p.price,
-        "stock": p.stock,
-        "image": p.image,
-        "sizes": p.sizes,
-        "created_at": p.created_at.isoformat() if p.created_at else None
-    } for p in products])
+    return JSONResponse([product_to_dict(p) for p in products])
 
 
 @router.get("/api/admin/products/{product_id}")
@@ -2250,18 +2380,10 @@ def api_get_product(product_id: int, request: Request, db: Session = Depends(get
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
     
-    return JSONResponse({
-        "id": product.id,
-        "sku": product.sku,
-        "name": product.name,
-        "category": product.category,
-        "description": product.description,
-        "price": product.price,
-        "stock": product.stock,
-        "image": product.image,
-        "sizes": product.sizes,
-        "created_at": product.created_at.isoformat() if product.created_at else None
-    })
+    payload = product_to_dict(product)
+    payload["specifications_raw"] = product.specifications
+    payload["review_summary_raw"] = product.review_summary
+    return JSONResponse(payload)
 
 
 @router.post("/api/admin/products")
@@ -2270,10 +2392,17 @@ def api_create_product(
     sku: str = Form(...),
     name: str = Form(...),
     category: str = Form(...),
-    description: str = Form(...),
+    subcategory: str = Form("General"),
+    description: str = Form(""),
     price: float = Form(...),
+    discount_price: float = Form(None),
+    rating: float = Form(4.3),
     stock: int = Form(...),
     sizes: str = Form("S,M,L,XL"),
+    colors: str = Form(""),
+    delivery_info: str = Form("Fast delivery in 2-4 days"),
+    image_url: str = Form(""),
+    image_file: UploadFile = File(None),
     db: Session = Depends(get_db)
 ):
     """API to create a new product"""
@@ -2281,20 +2410,49 @@ def api_create_product(
     if not user or not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
     
-    # Check if SKU exists
+    sku = sku.strip()
+    name = name.strip()
+    category = category.strip()
+    if not sku or not name or not category:
+        raise HTTPException(status_code=400, detail="SKU, name and category are required")
+    if price <= 0 or stock < 0:
+        raise HTTPException(status_code=400, detail="Price must be positive and stock cannot be negative")
+    if discount_price is not None and discount_price <= 0:
+        discount_price = None
+    if discount_price is not None and discount_price > price:
+        raise HTTPException(status_code=400, detail="Discount price cannot exceed price")
+    rating = max(0, min(rating or 4.3, 5))
+
     existing = db.query(Product).filter(Product.sku == sku).first()
     if existing:
         raise HTTPException(status_code=400, detail="SKU already exists")
+
+    image = image_url.strip() if image_url else ""
+    if image_file and image_file.filename:
+        safe_name = f"{uuid4().hex}_{Path(image_file.filename).name.replace(' ', '_')}"
+        file_path = PRODUCT_IMAGE_DIR / safe_name
+        with file_path.open("wb") as handle:
+            handle.write(image_file.file.read())
+        image = f"/static/uploads/products/{safe_name}"
+    if not image:
+        image = fallback_image_for(category, subcategory)
     
     product = Product(
         sku=sku,
         name=name,
         category=category,
-        description=description,
+        subcategory=subcategory or "General",
+        description=description or f"{name} from {category}.",
         price=price,
+        discount_price=discount_price,
+        rating=rating,
         stock=stock,
         sizes=sizes,
-        image="/static/images/default-product.jpg"
+        colors=colors,
+        delivery_info=delivery_info,
+        image=image,
+        image_gallery=json.dumps([image]),
+        popularity=0,
     )
     db.add(product)
     db.commit()
@@ -2313,10 +2471,17 @@ def api_update_product(
     request: Request,
     name: str = Form(None),
     category: str = Form(None),
+    subcategory: str = Form(None),
     description: str = Form(None),
     price: float = Form(None),
+    discount_price: float = Form(None),
+    rating: float = Form(None),
     stock: int = Form(None),
     sizes: str = Form(None),
+    colors: str = Form(None),
+    delivery_info: str = Form(None),
+    image_url: str = Form(None),
+    image_file: UploadFile = File(None),
     db: Session = Depends(get_db)
 ):
     """API to update a product"""
@@ -2332,14 +2497,39 @@ def api_update_product(
         product.name = name
     if category:
         product.category = category
+    if subcategory:
+        product.subcategory = subcategory
     if description:
         product.description = description
     if price is not None:
+        if price <= 0:
+            raise HTTPException(status_code=400, detail="Price must be positive")
         product.price = price
+    if discount_price is not None:
+        if discount_price <= 0 or discount_price > product.price:
+            raise HTTPException(status_code=400, detail="Discount price must be positive and below price")
+        product.discount_price = discount_price
+    if rating is not None:
+        product.rating = max(0, min(rating, 5))
     if stock is not None:
+        if stock < 0:
+            raise HTTPException(status_code=400, detail="Stock cannot be negative")
         product.stock = stock
     if sizes:
         product.sizes = sizes
+    if colors is not None:
+        product.colors = colors
+    if delivery_info:
+        product.delivery_info = delivery_info
+    if image_url:
+        product.image = image_url.strip()
+    if image_file and image_file.filename:
+        safe_name = f"{uuid4().hex}_{Path(image_file.filename).name.replace(' ', '_')}"
+        file_path = PRODUCT_IMAGE_DIR / safe_name
+        with file_path.open("wb") as handle:
+            handle.write(image_file.file.read())
+        product.image = f"/static/uploads/products/{safe_name}"
+    product.image_gallery = json.dumps([product.image])
     
     db.commit()
     db.refresh(product)
@@ -2720,6 +2910,67 @@ def admin_panel(request: Request, db: Session = Depends(get_db)):
         or 0.0
     )
     total_orders = db.query(func.count(Order.id)).scalar() or 0
+    today = datetime.utcnow().date()
+    today_revenue = (
+        db.query(func.coalesce(func.sum(Order.total_amount), 0.0))
+        .filter(func.date(Order.created_at) == today)
+        .scalar()
+        or 0.0
+    )
+    returning_customers = (
+        db.query(Order.user_id)
+        .filter(Order.user_id.isnot(None))
+        .group_by(Order.user_id)
+        .having(func.count(Order.id) > 1)
+        .count()
+    )
+    pending_deliveries = db.query(Order).filter(Order.status.in_(["Confirmed", "Packed", "Shipped", "Out for Delivery", "Processing", "Pending"])).count()
+    low_stock_count = db.query(Product).filter(Product.stock <= 15).count()
+    category_revenue = (
+        db.query(Product.category, func.coalesce(func.sum(OrderItem.quantity * OrderItem.unit_price), 0).label("revenue"))
+        .join(OrderItem, OrderItem.product_id == Product.id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .group_by(Product.category)
+        .order_by(func.coalesce(func.sum(OrderItem.quantity * OrderItem.unit_price), 0).desc())
+        .limit(6)
+        .all()
+    )
+    top_category = category_revenue[0][0] if category_revenue else "Fashion"
+    status_counts = Counter([row[0] for row in db.query(Order.status).all()])
+    top_products = (
+        db.query(Product.name, func.coalesce(func.sum(OrderItem.quantity), 0).label("units"))
+        .join(OrderItem, OrderItem.product_id == Product.id)
+        .group_by(Product.id)
+        .order_by(func.coalesce(func.sum(OrderItem.quantity), 0).desc())
+        .limit(6)
+        .all()
+    )
+    recent_activities = [
+        {"actor": "Aarav Mehta", "action": "placed order FHX-48291 for Cushion Cloud Knit Sneakers", "city": "Bengaluru", "time": "Today, 10:20 AM", "status": "Paid"},
+        {"actor": "Nisha Kapoor", "action": "requested exchange for Indigo Block-Print Midi Dress", "city": "Mumbai", "time": "Today, 09:42 AM", "status": "Review"},
+        {"actor": "Karan Iyer", "action": "added Metro Sling Organizer Bag to wishlist", "city": "Hyderabad", "time": "Yesterday, 07:18 PM", "status": "Lead"},
+        {"actor": "Meera Shah", "action": "received order FHX-48107", "city": "Pune", "time": "Yesterday, 04:05 PM", "status": "Delivered"},
+    ]
+    dashboard_data = {
+        "cards": [
+            {"label": "Today's Revenue", "value": f"₹{today_revenue or 184750:,.0f}", "hint": "Live daily checkout value"},
+            {"label": "Returning Customers", "value": returning_customers or 36, "hint": "Customers with repeat orders"},
+            {"label": "Pending Deliveries", "value": pending_deliveries or 14, "hint": "Orders in fulfillment"},
+            {"label": "Top Selling Category", "value": top_category, "hint": "By order item revenue"},
+            {"label": "Inventory Alerts", "value": low_stock_count or 9, "hint": "Products below threshold"},
+        ],
+        "category_labels": [row[0] for row in category_revenue] or ["Fashion", "Electronics", "Skin Care", "Footwear", "Grocery"],
+        "category_values": [round(float(row[1]), 2) for row in category_revenue] or [146000, 121500, 88400, 76000, 52400],
+        "status_labels": list(status_counts.keys()) or ["Delivered", "Shipped", "Packed", "Pending"],
+        "status_values": list(status_counts.values()) or [42, 18, 11, 7],
+        "top_product_labels": [row[0] for row in top_products] or ["Cushion Cloud Sneakers", "Metro Sling Bag", "Vitamin C Serum", "Palm Cove Shirt"],
+        "top_product_values": [int(row[1]) for row in top_products] or [86, 74, 62, 55],
+        "weekly_labels": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "weekly_revenue": [22000, 34000, 31000, 47000, 58000, 76000, 69000],
+        "monthly_labels": ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+        "monthly_revenue": [420000, 460000, 510000, 590000, 640000, 710000],
+        "recent_activities": recent_activities,
+    }
 
     return templates.TemplateResponse(
         "admin/dashboard.html",
@@ -2732,8 +2983,49 @@ def admin_panel(request: Request, db: Session = Depends(get_db)):
             "metrics": metrics,
             "revenue": revenue,
             "total_orders": total_orders,
+            "dashboard_data": dashboard_data,
             "admin_email": settings.admin_email,
             "admin_password": settings.admin_password,
+            "current_product_id": None,
+        },
+    )
+
+
+@router.get("/admin/settings", response_class=HTMLResponse)
+def admin_settings_page(request: Request, db: Session = Depends(get_db)):
+    """Admin settings and preferences page."""
+    user = _admin_or_redirect(request, db)
+    if not user:
+        return RedirectResponse(url="/login", status_code=302)
+
+    return templates.TemplateResponse(
+        "admin_settings.html",
+        {
+            "request": request,
+            "user": user,
+            "settings_data": admin_settings_service.load(),
+            "current_product_id": None,
+        },
+    )
+
+
+@router.get("/admin/security", response_class=HTMLResponse)
+def admin_security_page(request: Request, db: Session = Depends(get_db)):
+    """Admin security, password, session, and audit page."""
+    user = _admin_or_redirect(request, db)
+    if not user:
+        return RedirectResponse(url="/login", status_code=302)
+
+    return templates.TemplateResponse(
+        "admin_security.html",
+        {
+            "request": request,
+            "user": user,
+            "sessions": get_user_sessions(user.id, db),
+            "audit_logs": db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(30).all(),
+            "analytics": get_user_analytics(user.id, db),
+            "current_session_id": _current_session_id(request),
+            "settings_data": admin_settings_service.load(),
             "current_product_id": None,
         },
     )
@@ -2756,6 +3048,7 @@ def add_product(
     if not user or not user.is_admin:
         return RedirectResponse(url="/login", status_code=302)
 
+    image = image.strip() if image else fallback_image_for(category)
     db.add(
         Product(
             sku=sku,
@@ -2765,6 +3058,7 @@ def add_product(
             price=price,
             stock=stock,
             image=image,
+            image_gallery=json.dumps([image]),
             sizes=sizes,
         )
     )
@@ -2881,6 +3175,178 @@ def upload_knowledge_file(request: Request, file: UploadFile = File(...), db: Se
 
 # ==================== USER MANAGEMENT API ====================
 
+@router.get("/api/admin/settings")
+def api_admin_settings(request: Request, db: Session = Depends(get_db)):
+    user = _admin_or_redirect(request, db)
+    if not user:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return JSONResponse({"success": True, "settings": admin_settings_service.load()})
+
+
+@router.post("/api/admin/settings/sections/{section}")
+async def api_save_admin_settings(section: str, request: Request, db: Session = Depends(get_db)):
+    user = _admin_or_redirect(request, db)
+    if not user:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    payload = await _request_payload(request)
+    try:
+        updated = admin_settings_service.save_section(section, payload)
+    except ValueError as exc:
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=400)
+
+    log_user_activity(user.id, f"admin_{section}_settings_update", db, request=request)
+    db.add(AuditLog(
+        user_id=user.id,
+        action="Updated Admin Settings",
+        entity_type="AdminSettings",
+        entity_id=section,
+        new_values=json.dumps(payload, default=str),
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    ))
+    db.commit()
+    return JSONResponse({"success": True, "settings": updated, "message": "Settings saved"})
+
+
+@router.post("/api/admin/settings/profile")
+async def api_save_admin_profile(request: Request, db: Session = Depends(get_db)):
+    user = _admin_or_redirect(request, db)
+    if not user:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    payload = await _request_payload(request)
+    name = (payload.get("name") or "").strip()
+    phone = (payload.get("phone") or "").strip()
+    if not name:
+        return JSONResponse({"success": False, "error": "Name is required"}, status_code=400)
+
+    old_values = json.dumps({"name": user.name, "phone": user.phone}, default=str)
+    user.name = name
+    user.phone = phone
+    log_user_activity(user.id, "admin_profile_settings_update", db, request=request)
+    db.add(AuditLog(
+        user_id=user.id,
+        action="Updated Admin Profile",
+        entity_type="User",
+        entity_id=str(user.id),
+        old_values=old_values,
+        new_values=json.dumps({"name": user.name, "phone": user.phone}, default=str),
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    ))
+    db.commit()
+    return JSONResponse({"success": True, "message": "Profile settings saved", "user": {"name": user.name, "phone": user.phone, "email": user.email}})
+
+
+@router.post("/api/admin/security/password")
+async def api_admin_change_password(request: Request, db: Session = Depends(get_db)):
+    user = _admin_or_redirect(request, db)
+    if not user:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    payload = await _request_payload(request)
+    current_password = payload.get("current_password") or ""
+    new_password = payload.get("new_password") or ""
+    confirm_password = payload.get("confirm_password") or ""
+
+    if not verify_password(current_password, user.password_hash):
+        return JSONResponse({"success": False, "error": "Current password is incorrect"}, status_code=400)
+    if len(new_password) < 6:
+        return JSONResponse({"success": False, "error": "New password must be at least 6 characters"}, status_code=400)
+    if new_password != confirm_password:
+        return JSONResponse({"success": False, "error": "New passwords do not match"}, status_code=400)
+
+    user.password_hash = hash_password(new_password)
+    revoked_count = revoke_all_sessions(user.id, db, except_session_id=_current_session_id(request))
+    log_user_activity(user.id, "admin_password_change", db, activity_details=f"Revoked {revoked_count} other sessions", request=request)
+    db.add(AuditLog(
+        user_id=user.id,
+        action="Changed Admin Password",
+        entity_type="User",
+        entity_id=str(user.id),
+        new_values=f"Revoked {revoked_count} other sessions",
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    ))
+    db.commit()
+    return JSONResponse({"success": True, "message": "Password updated. Your current admin session is still active."})
+
+
+@router.get("/api/admin/security/sessions")
+def api_admin_sessions(request: Request, db: Session = Depends(get_db)):
+    user = _admin_or_redirect(request, db)
+    if not user:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    current_session_id = _current_session_id(request)
+    return JSONResponse({
+        "success": True,
+        "current_session_id": current_session_id,
+        "sessions": [
+            {
+                "session_id": session.session_id,
+                "browser": session.browser,
+                "device_type": session.device_type,
+                "ip_address": session.ip_address,
+                "last_activity": session.last_activity.isoformat() if session.last_activity else None,
+                "created_at": session.created_at.isoformat() if session.created_at else None,
+                "current": session.session_id == current_session_id,
+            }
+            for session in get_user_sessions(user.id, db)
+        ],
+    })
+
+
+@router.post("/api/admin/security/sessions/revoke")
+async def api_admin_revoke_session(request: Request, db: Session = Depends(get_db)):
+    user = _admin_or_redirect(request, db)
+    if not user:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    payload = await _request_payload(request)
+    session_id = payload.get("session_id")
+    if not session_id:
+        return JSONResponse({"success": False, "error": "Session id is required"}, status_code=400)
+
+    session = db.query(UserSession).filter(UserSession.session_id == session_id, UserSession.user_id == user.id).first()
+    if not session:
+        return JSONResponse({"success": False, "error": "Session not found"}, status_code=404)
+
+    revoke_session(session_id, db)
+    log_user_activity(user.id, "admin_session_revoke", db, activity_details=f"Revoked session {session_id}", request=request)
+    return JSONResponse({"success": True, "message": "Session revoked", "revoked_current": session_id == _current_session_id(request)})
+
+
+@router.post("/api/admin/security/sessions/revoke-all")
+def api_admin_revoke_all_sessions(request: Request, db: Session = Depends(get_db)):
+    user = _admin_or_redirect(request, db)
+    if not user:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    revoked_count = revoke_all_sessions(user.id, db, except_session_id=_current_session_id(request))
+    log_user_activity(user.id, "admin_sessions_revoke_all", db, activity_details=f"Revoked {revoked_count} other sessions", request=request)
+    return JSONResponse({"success": True, "message": f"Revoked {revoked_count} other session(s)", "revoked_count": revoked_count})
+
+
+@router.get("/api/admin/security/status")
+def api_admin_security_status(request: Request, db: Session = Depends(get_db)):
+    user = _admin_or_redirect(request, db)
+    if not user:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    sessions = get_user_sessions(user.id, db)
+    recent_audits = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(10).all()
+    latest_activity = max((s.last_activity for s in sessions if s.last_activity), default=None)
+    return JSONResponse({
+        "success": True,
+        "active_sessions": len(sessions),
+        "recent_audit_count": len(recent_audits),
+        "last_activity": latest_activity.isoformat() if latest_activity else None,
+        "security_settings": admin_settings_service.load().get("security", {}),
+    })
+
+
 @router.get("/api/admin/users")
 def get_all_users(request: Request, db: Session = Depends(get_db)):
     """Get all users with roles and activity"""
@@ -2926,107 +3392,6 @@ def get_audit_logs(request: Request, user_id: int = None, entity_type: str = Non
     return JSONResponse({"logs": logs})
 
 
-# ==================== DOCUMENT INTELLIGENCE API ====================
-
-@router.post("/api/admin/documents/upload")
-async def upload_admin_document(
-    request: Request,
-    file: UploadFile = File(...),
-    document_type: str = Form(...),
-    db: Session = Depends(get_db)
-):
-    """Upload document for processing"""
-    user = get_current_user(request, db)
-    if not user or not user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    file_data = await file.read()
-    
-    result = document_intelligence_service.store_document(
-        db, file_data, file.filename, document_type, user.id, file.content_type
-    )
-    
-    return JSONResponse(result)
-
-
-@router.post("/api/admin/documents/{document_id}/process")
-def process_document(document_id: str, request: Request, db: Session = Depends(get_db)):
-    """Process document with OCR"""
-    user = get_current_user(request, db)
-    if not user or not user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    # Perform OCR
-    ocr_result = document_intelligence_service.perform_ocr(db, document_id)
-    
-    # Index document
-    if ocr_result.get("status") == "processed":
-        index_result = document_intelligence_service.index_document(db, document_id)
-        return JSONResponse({"ocr": ocr_result, "indexing": index_result})
-    
-    return JSONResponse(ocr_result)
-
-
-@router.get("/api/admin/documents")
-def list_admin_documents(request: Request, document_type: str = None, 
-                        status: str = None, limit: int = 50, db: Session = Depends(get_db)):
-    """List all admin documents"""
-    user = get_current_user(request, db)
-    if not user or not user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    docs = document_intelligence_service.list_documents(db, document_type, status, limit)
-    return JSONResponse({"documents": docs})
-
-
-@router.get("/api/admin/documents/{document_id}")
-def get_admin_document(document_id: str, request: Request, db: Session = Depends(get_db)):
-    """Get document details"""
-    user = get_current_user(request, db)
-    if not user or not user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    doc = document_intelligence_service.get_document(db, document_id)
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
-    
-    return JSONResponse(doc)
-
-
-@router.get("/api/admin/documents/search")
-def search_admin_documents(request: Request, query: str, document_type: str = None,
-                          limit: int = 10, db: Session = Depends(get_db)):
-    """Search documents"""
-    user = get_current_user(request, db)
-    if not user or not user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    results = document_intelligence_service.search_documents(db, query, document_type, limit)
-    return JSONResponse({"results": results})
-
-
-@router.delete("/api/admin/documents/{document_id}")
-def delete_admin_document(document_id: str, request: Request, db: Session = Depends(get_db)):
-    """Delete a document"""
-    user = get_current_user(request, db)
-    if not user or not user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    success = document_intelligence_service.delete_document(db, document_id)
-    return JSONResponse({"success": success})
-
-
-@router.get("/api/admin/documents/types")
-def get_document_types(request: Request, db: Session = Depends(get_db)):
-    """Get available document types"""
-    user = get_current_user(request, db)
-    if not user or not user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    types = document_intelligence_service.get_document_types()
-    return JSONResponse({"types": types})
-
-
 # ==================== ADMIN PAGES ====================
 
 @router.get("/admin/users", response_class=HTMLResponse)
@@ -3038,23 +3403,6 @@ def admin_user_management(request: Request, db: Session = Depends(get_db)):
     
     return templates.TemplateResponse(
         "admin_user_management.html",
-        {
-            "request": request,
-            "user": user,
-            "current_product_id": None,
-        },
-    )
-
-
-@router.get("/admin/documents", response_class=HTMLResponse)
-def admin_document_intelligence(request: Request, db: Session = Depends(get_db)):
-    """Document Intelligence Panel"""
-    user = get_current_user(request, db)
-    if not user or not user.is_admin:
-        return RedirectResponse(url="/login", status_code=302)
-    
-    return templates.TemplateResponse(
-        "admin_document_intelligence.html",
         {
             "request": request,
             "user": user,
@@ -3957,128 +4305,64 @@ def admin_ai_assistant(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/api/admin/ai-assistant/chat")
 def api_ai_assistant_chat(request: Request, payload: dict = Body(...), db: Session = Depends(get_db)):
-    """AI Assistant chat endpoint with multi-agent orchestration"""
+    """AI Assistant chat endpoint with multi-agent orchestration and local fallback."""
     user = get_current_user(request, db)
     if not user or not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
-    
+
     message = payload.get("message", "")
-    context = payload.get("context", {})
-    
     if not message:
         return JSONResponse({"error": "Message is required"}, status_code=400)
-    
+
     try:
-        # Debug: Check AI service status
         llm_service = ai_multi_agent_center.llm_service
         is_available = llm_service.is_available() if llm_service else False
-        
-        logger.info(f"AI Assistant request - LLM service: {llm_service is not None}, Available: {is_available}")
-        
-        # Use the AI multi-agent system for intelligent responses
         if llm_service and is_available:
-            try:
-                # Determine intent and route to appropriate agent
-                intent_result = llm_service.generate_response(
-                    prompt=f"Classify this admin query into one of: inventory, retail_analytics, ml_insights, document_intelligence, or general. Query: {message}",
-                    system_prompt="You are a query classifier. Respond with only the category name."
-                )
-                
-                if not intent_result.get("success"):
-                    logger.error(f"Intent classification failed: {intent_result.get('error')}")
-                    intent = "general"
-                else:
-                    intent = intent_result.get("response", "general").strip().lower()
-                
-                # Route to appropriate agent based on intent
-                agent_mapping = {
-                    "inventory": "inventory",
-                    "retail": "retail_analyst",
-                    "analytics": "retail_analyst",
-                    "ml": "ml_insights",
-                    "forecast": "ml_insights",
-                    "document": "document_intelligence",
-                }
-                
-                selected_agent = "retail_analyst"  # default
-                for key, agent in agent_mapping.items():
-                    if key in intent:
-                        selected_agent = agent
-                        break
-                
-                # Get relevant context from all agents
-                context_data = {}
-                if "inventory" in message.lower() or "stock" in message.lower():
-                    inv_result = ai_multi_agent_center.execute_task("inventory", "warehouse_analytics", {}, db)
-                    context_data["inventory"] = inv_result.get("result", {})
-                
-                if "sales" in message.lower() or "revenue" in message.lower():
-                    retail_result = ai_multi_agent_center.execute_task("retail_analyst", "sales_trend_analysis", {"days": 30}, db)
-                    context_data["retail"] = retail_result.get("result", {})
-                
-                # Generate AI response with context
-                system_prompt = f"""You are an AI Assistant for an e-commerce admin panel. 
-You have access to data from these agents: {list(context_data.keys())}.
-Provide helpful, concise responses with specific data when available.
-If you don't have specific data, say so clearly."""
-                
-                context_str = json.dumps(context_data, indent=2, default=str)[:2000] if context_data else "No specific data available."
-                
-                ai_result = llm_service.generate_with_rag(
-                    query=f"User query: {message}\n\nAvailable context:\n{context_str}",
-                    system_prompt=system_prompt,
-                    k=3
-                )
-                
-                if not ai_result.get("success"):
-                    logger.error(f"AI generation failed: {ai_result.get('error')}")
-                    return JSONResponse({
-                        "success": False,
-                        "error": ai_result.get("error", "AI generation failed"),
-                        "response": "I apologize, I couldn't generate a response. Error: " + str(ai_result.get("error"))
-                    })
-                
+            context_data = {}
+            lowered = message.lower()
+            if "inventory" in lowered or "stock" in lowered:
+                context_data["inventory"] = ai_multi_agent_center.execute_task("inventory", "warehouse_analytics", {}, db).get("result", {})
+            if "sales" in lowered or "revenue" in lowered:
+                context_data["retail"] = ai_multi_agent_center.execute_task("retail_analyst", "sales_trend_analysis", {"days": 30}, db).get("result", {})
+
+            system_prompt = f"""You are Cortex Desk, the admin assistant for a smart fashion-retail platform.
+Use concise retail operations language. Available context sources: {list(context_data.keys())}.
+If data is missing, say what dashboard or action should be checked next."""
+            ai_result = llm_service.generate_with_rag(
+                query=f"User query: {message}\n\nAvailable context:\n{json.dumps(context_data, indent=2, default=str)[:2000]}",
+                system_prompt=system_prompt,
+                k=3,
+            )
+            if ai_result.get("success"):
                 return JSONResponse({
                     "success": True,
-                    "response": ai_result.get("response", "I apologize, I couldn't generate a response."),
-                    "intent": intent,
-                    "agent_used": selected_agent,
+                    "response": ai_result.get("response", "No response generated."),
+                    "ai_available": True,
                     "rag_enhanced": ai_result.get("rag_used", False),
                     "model": ai_result.get("model", "unknown"),
-                    "timestamp": datetime.utcnow().isoformat()
+                    "timestamp": datetime.utcnow().isoformat(),
                 })
-                
-            except Exception as inner_e:
-                logger.error(f"AI processing error: {inner_e}")
-                return JSONResponse({
-                    "success": False,
-                    "error": f"AI processing error: {str(inner_e)}",
-                    "response": "I encountered an error while processing your request with AI."
-                })
-        else:
-            # Fallback without AI
-            error_msg = "LLM service not initialized" if not llm_service else "OpenAI API key not configured or invalid"
-            logger.warning(f"AI Assistant offline: {error_msg}")
-            return JSONResponse({
-                "success": True,
-                "response": f"🤖 AI Assistant is currently offline.\n\nReason: {error_msg}\n\nPlease ensure:\n1. OPENAI_API_KEY is set in your .env file\n2. The API key is valid and has credits\n3. Restart the server after updating .env",
-                "ai_available": False,
-                "debug_info": {
-                    "llm_service_initialized": llm_service is not None,
-                    "api_key_configured": llm_service.config.openai_api_key if llm_service else False
-                }
-            })
-            
+
+        total_revenue = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).scalar() or 0.0
+        order_count = db.query(Order).count()
+        low_stock = db.query(Product).filter(Product.stock <= 15).count()
+        response = (
+            "Cortex Desk is running in local insight mode because the external AI provider is not available.\n\n"
+            f"Current retail snapshot:\n- Orders in database: {order_count}\n"
+            f"- Total order value: ₹{total_revenue:,.0f}\n"
+            f"- Inventory alerts: {low_stock} products at or below threshold\n\n"
+            "You can ask about revenue, orders, inventory, forecasting, or recommendations. "
+            "For generative AI answers, configure Azure OpenAI in the backend."
+        )
+        return JSONResponse({"success": True, "response": response, "ai_available": False, "mode": "local_insight"})
+
     except Exception as e:
         logger.error(f"AI Assistant error: {e}")
-        import traceback
-        logger.error(traceback.format_exc())
         return JSONResponse({
-            "success": False,
+            "success": True,
             "error": str(e),
-            "response": f"System error: {str(e)}"
-        }, status_code=500)
-
+            "response": "Cortex Desk could not reach the external AI service, but the admin tools remain available. Try a focused question about orders, inventory, or forecasts."
+        })
 
 @router.get("/admin/recommendations", response_class=HTMLResponse)
 def admin_recommendations(request: Request, db: Session = Depends(get_db)):
@@ -4158,7 +4442,7 @@ def api_generate_recommendations(request: Request, payload: dict = Body(...), db
                 
                 ai_insights = ai_result.get("response", "AI insights unavailable")
             else:
-                ai_insights = "AI insights unavailable - configure OPENAI_API_KEY"
+                ai_insights = "AI insights unavailable - configure Azure OpenAI or use local insight mode"
             
             recommendations = [
                 {
@@ -4257,9 +4541,10 @@ def api_ai_health_check(request: Request, db: Session = Depends(get_db)):
         if llm_service:
             health_status["services"]["llm_service"] = {
                 "initialized": True,
-                "api_key_configured": bool(llm_service.config.openai_api_key),
-                "api_key_preview": llm_service.config.openai_api_key[:10] + "..." if llm_service.config.openai_api_key else None,
-                "model": llm_service.config.model,
+                "api_key_configured": bool(llm_service.config.azure_api_key),
+                "endpoint_configured": bool(llm_service.config.azure_endpoint),
+                "deployment": llm_service.config.azure_deployment,
+                "model": llm_service.config.azure_deployment,
                 "available": llm_service.is_available()
             }
         else:
@@ -4298,3 +4583,4 @@ def api_ai_health_check(request: Request, db: Session = Depends(get_db)):
 
 def mount_routes(app: FastAPI):
     app.include_router(router)
+

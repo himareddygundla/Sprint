@@ -8,6 +8,7 @@ from typing import List, Dict, Any, Optional, Tuple
 from dataclasses import dataclass
 import hashlib
 import re
+import numpy as np
 
 # ChromaDB and sentence_transformers disabled due to initialization errors
 
@@ -26,7 +27,7 @@ class RAGPipelineService:
     def __init__(self):
         self.chunk_size = 512
         self.chunk_overlap = 50
-        self.embedding_model = "text-embedding-ada-002"
+        self.embedding_model = None
         self.vector_store = None
         self.faiss_index = None
         self.azure_search = None
@@ -109,16 +110,24 @@ class RAGPipelineService:
             # Try Azure OpenAI
             from openai import AzureOpenAI
             from app.config import settings
+
+            if not (settings.azure_openai_api_key and settings.azure_openai_endpoint and settings.azure_openai_deployment):
+                raise ValueError("Azure OpenAI embedding configuration is incomplete")
             
             client = AzureOpenAI(
-                api_key=settings.azure_openai_key,
-                api_version="2023-12-01-preview",
+                api_key=settings.azure_openai_api_key,
+                api_version=settings.azure_openai_api_version,
                 azure_endpoint=settings.azure_openai_endpoint
             )
             
             texts = [chunk.text for chunk in chunks]
+            deployment = (
+                self.embedding_model
+                or settings.azure_openai_embedding_deployment
+                or settings.azure_openai_deployment
+            )
             response = client.embeddings.create(
-                model=self.embedding_model,
+                model=deployment,
                 input=texts
             )
             

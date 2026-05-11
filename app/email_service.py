@@ -12,14 +12,14 @@ def send_password_reset_email(email: str, reset_token: str, user_name: str):
         msg = MIMEMultipart()
         msg['From'] = settings.mail_from
         msg['To'] = email
-        msg['Subject'] = "Password Reset Request - StyleHub AI Store"
+        msg['Subject'] = "Password Reset Request - Fashion Hub Store"
         
         body = f"""
         <html>
         <body>
             <h2>Password Reset Request</h2>
             <p>Hi {user_name},</p>
-            <p>We received a request to reset your password for your StyleHub AI Store account.</p>
+            <p>We received a request to reset your password for your Fashion Hub Store account.</p>
             <p>Click the link below to reset your password:</p>
             <p><a href="{reset_link}">Reset Password</a></p>
             <p>Or copy and paste this link in your browser:</p>
@@ -27,7 +27,7 @@ def send_password_reset_email(email: str, reset_token: str, user_name: str):
             <p>This link will expire in {settings.password_reset_expire_hours} hour(s).</p>
             <p>If you did not request this password reset, please ignore this email.</p>
             <br>
-            <p>Best regards,<br>StyleHub AI Store Team</p>
+            <p>Best regards,<br>Fashion Hub Store Team</p>
         </body>
         </html>
         """

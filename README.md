@@ -1,4 +1,4 @@
-# StyleHub AI Store
+# Fashion Hub Store
 
 Updated project with these requested features:
 - cancel order from customer order details page

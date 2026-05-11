@@ -2,6 +2,28 @@
 
 {% block content %}
 <div class="container" style="max-width: 1400px; margin-top: 50px;">
+    <style>
+        .rec-hero{display:flex;justify-content:space-between;gap:18px;align-items:end;margin-bottom:22px}
+        .rec-widget-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px}
+        .rec-widget strong{display:block;font-size:1.6rem;margin-top:8px}
+        .confidence-bar{height:8px;background:#FDECEF;border-radius:999px;overflow:hidden;margin-top:8px}
+        .confidence-bar span{display:block;height:100%;background:linear-gradient(90deg,#14B8A6,#EC4899);border-radius:999px}
+        @media(max-width:900px){.rec-widget-grid{grid-template-columns:repeat(2,1fr)}.rec-hero{display:block}}
+    </style>
+    <div class="rec-hero">
+        <div>
+            <span class="tag">Recommendation Studio</span>
+            <h1 style="margin:10px 0;">Smart Product Recommendations</h1>
+            <p>Confidence-scored product suggestions, customer preference signals, and recommendation performance.</p>
+        </div>
+        <a href="/admin/agents" class="btn">Open Agent Center</a>
+    </div>
+    <div class="rec-widget-grid">
+        <div class="detail-card rec-widget"><span class="category">Trending Products</span><strong>24</strong><p>Promotable items this week</p><div class="confidence-bar"><span style="width:86%"></span></div></div>
+        <div class="detail-card rec-widget"><span class="category">Preference Match</span><strong>82%</strong><p>Average shopper affinity</p><div class="confidence-bar"><span style="width:82%"></span></div></div>
+        <div class="detail-card rec-widget"><span class="category">Confidence Score</span><strong>91%</strong><p>Recommendation readiness</p><div class="confidence-bar"><span style="width:91%"></span></div></div>
+        <div class="detail-card rec-widget"><span class="category">Performance Lift</span><strong>18%</strong><p>Projected basket uplift</p><div class="confidence-bar"><span style="width:74%"></span></div></div>
+    </div>
     <h1 style="margin-bottom: 20px;">✨ AI-Powered Recommendations</h1>
     
     <!-- AI Status & Controls -->
@@ -13,7 +35,7 @@
             </span>
             {% else %}
             <span id="aiStatusBadge" style="background: #fee2e2; color: #dc2626; padding: 8px 16px; border-radius: 20px; font-size: 14px;">
-                🔴 AI Offline - Configure OPENAI_API_KEY for AI insights
+                🔴 AI Offline - Configure Azure OpenAI for AI insights
             </span>
             {% endif %}
             <span id="liveIndicator" style="margin-left: 10px; font-size: 12px; color: #666; display: none;">

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Dict, List, Any, Optional
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from enum import Enum
 import uuid
 
@@ -62,7 +63,10 @@ class InventoryAgent(BaseAgent):
     """AI-powered Inventory Management Agent"""
     
     def __init__(self):
-        super().__init__("Inventory Agent", "Predicts shortages, recommends reorder quantities, detects inventory anomalies")
+        super().__init__(
+            "Stock Sentinel Agent",
+            "Fashion-retail stock guardian for shortages, reorder timing, and inventory anomaly detection"
+        )
     
     def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
         if task.task_type == "predict_shortages":
@@ -276,7 +280,10 @@ class RetailAnalystAgent(BaseAgent):
     """AI-powered Retail Analysis Agent"""
     
     def __init__(self):
-        super().__init__("Retail Analyst Agent", "Analyzes sales trends, customer behavior, and market patterns")
+        super().__init__(
+            "Trend Cartographer Agent",
+            "Maps sales movement, customer segments, product momentum, and category opportunities"
+        )
     
     def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
         if task.task_type == "sales_trend_analysis":
@@ -417,10 +424,13 @@ class RetailAnalystAgent(BaseAgent):
 
 
 class MLInsightsAgent(BaseAgent):
-    """AI-powered ML Insights Agent"""
+    """Forecast Forge predictive analytics agent"""
     
     def __init__(self):
-        super().__init__("ML Insights Agent", "Provides AI-driven insights and predictions")
+        super().__init__(
+            "Forecast Forge Agent",
+            "Builds revenue outlooks, demand forecasts, churn risk views, and model-backed decisions"
+        )
     
     def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
         if task.task_type == "revenue_prediction":
@@ -514,10 +524,13 @@ class MLInsightsAgent(BaseAgent):
 
 
 class DocumentIntelligenceAgent(BaseAgent):
-    """AI-powered Document Intelligence Agent"""
+    """Knowledge Concierge document intelligence agent"""
     
     def __init__(self):
-        super().__init__("Document Intelligence Agent", "Analyzes documents, extracts insights from PDFs and manuals")
+        super().__init__(
+            "Knowledge Concierge Agent",
+            "Guides document search, keyword extraction, summaries, and operational knowledge retrieval"
+        )
     
     def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
         if task.task_type == "analyze_documents":

@@ -43,7 +43,7 @@
 
 <script>
 async function predictShortages() {
-    document.getElementById('aiResults').innerHTML = '<p style="color: #666;">AI Agent analyzing inventory data...</p>';
+    document.getElementById('aiResults').innerHTML = '<p style="color: #666;">Stock Sentinel is analyzing inventory data...</p>';
     
     try {
         const response = await fetch('/api/admin/inventory/predict-shortages?days_ahead=14');
@@ -90,7 +90,7 @@ async function predictShortages() {
 }
 
 async function recommendReorder() {
-    document.getElementById('aiResults').innerHTML = '<p style="color: #666;">AI Agent calculating optimal reorder quantities...</p>';
+    document.getElementById('aiResults').innerHTML = '<p style="color: #666;">Stock Sentinel is calculating replenishment quantities...</p>';
     
     try {
         const response = await fetch('/api/admin/inventory/recommend-reorder');
@@ -137,7 +137,7 @@ async function recommendReorder() {
 }
 
 async function detectAnomalies() {
-    document.getElementById('aiResults').innerHTML = '<p style="color: #666;">AI Agent scanning for inventory anomalies...</p>';
+    document.getElementById('aiResults').innerHTML = '<p style="color: #666;">Stock Sentinel is scanning inventory signals...</p>';
     
     try {
         const response = await fetch('/api/admin/inventory/anomalies');
@@ -174,7 +174,7 @@ async function detectAnomalies() {
 }
 
 async function warehouseAnalytics() {
-    document.getElementById('aiResults').innerHTML = '<p style="color: #666;">AI Agent generating warehouse analytics...</p>';
+    document.getElementById('aiResults').innerHTML = '<p style="color: #666;">Stock Sentinel is building the warehouse exposure view...</p>';
     
     try {
         const response = await fetch('/api/admin/inventory/warehouse-analytics');

@@ -52,12 +52,13 @@ class AgentTask:
     agent_name: str = ""
     task_type: str = ""
     params: Dict[str, Any] = field(default_factory=dict)
-    status: str = "pending"  # pending, running, completed, failed
+    status: str = "queued"  # queued, processing, completed, failed
     result: Any = None
     error: str = None
     created_at: datetime = field(default_factory=datetime.utcnow)
     completed_at: datetime = None
     rag_context: str = None
+    timeline: List[Dict[str, Any]] = field(default_factory=list)
     
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -70,7 +71,8 @@ class AgentTask:
             "error": self.error,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
-            "rag_enhanced": self.rag_context is not None
+            "rag_enhanced": self.rag_context is not None,
+            "timeline": self.timeline,
         }
 
 
@@ -161,20 +163,21 @@ class AIInventoryAgent(BaseAIAgent):
     
     def __init__(self):
         super().__init__(
-            name="Inventory Agent",
-            description="AI-powered inventory management with predictive analytics",
-            system_prompt="""You are an expert Inventory Management AI Agent.
-Your role is to analyze inventory data, predict shortages, recommend reorder quantities,
-and detect anomalies using both statistical methods and AI insights.
+            name="Stock Sentinel Agent",
+            description="Fashion-retail stock guardian that tracks risk, replenishment timing, and warehouse exposure",
+            system_prompt="""You are Stock Sentinel, a fashion-retail inventory guardian.
+Your job is to protect availability without creating dead stock. Read inventory like an operations lead:
+watch sell-through velocity, stockout windows, replenishment timing, and category-level exposure.
 
 When analyzing data:
-1. Identify critical stock levels and urgent reorder needs
-2. Predict demand patterns using historical data
-3. Detect anomalies in inventory movements
-4. Provide actionable recommendations with priority levels
-5. Consider seasonal trends and lead times
+1. Flag products that need action now, soon, or can safely wait
+2. Translate sales velocity into stockout windows and reorder pressure
+3. Separate genuine demand spikes from slow-moving inventory traps
+4. Recommend replenishment moves with priority, rationale, and numbers
+5. Consider lead time, safety stock, category mix, and fashion seasonality
 
-Always provide quantitative insights with specific numbers and confidence levels."""
+Keep the tone practical and boardroom-ready. Use specific quantities, dates or time windows,
+and confidence language wherever the data supports it."""
         )
     
     def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
@@ -433,19 +436,19 @@ class AIRetailAnalystAgent(BaseAIAgent):
     
     def __init__(self):
         super().__init__(
-            name="Retail Analyst Agent",
-            description="AI-powered retail analysis with trend detection and customer insights",
-            system_prompt="""You are an expert Retail Analytics AI Agent.
-Your role is to analyze sales trends, customer behavior, product performance, and market patterns.
+            name="Trend Cartographer Agent",
+            description="Maps sales movement, customer segments, product momentum, and category opportunities",
+            system_prompt="""You are Trend Cartographer, a retail strategy analyst for a fashion commerce team.
+Your job is to map where demand is moving and explain what the business should do next.
 
 When analyzing retail data:
-1. Identify sales trends and seasonality
-2. Segment customers and analyze behavior
-3. Evaluate product performance and category trends
-4. Detect peak hours and buying patterns
-5. Provide actionable business recommendations
+1. Identify revenue, order, and category movement across the selected window
+2. Read customer segments as audiences with different offers and risks
+3. Separate hero products, emerging winners, and slow movers
+4. Find buying-pattern signals that can guide merchandising and campaigns
+5. Convert every major observation into a clear business action
 
-Always support insights with data and provide confidence levels."""
+Support conclusions with data, avoid generic advice, and call out confidence or data gaps."""
         )
     
     def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
@@ -620,23 +623,23 @@ Always support insights with data and provide confidence levels."""
 
 
 class AIMLInsightsAgent(BaseAIAgent):
-    """AI-powered ML Insights Agent"""
+    """Forecast Forge predictive analytics agent"""
     
     def __init__(self):
         super().__init__(
-            name="ML Insights Agent",
-            description="Advanced ML-driven predictions and insights",
-            system_prompt="""You are an expert Machine Learning Insights AI Agent.
-Your role is to provide ML-driven predictions, anomaly detection, and advanced analytics.
+            name="Forecast Forge Agent",
+            description="Prediction studio for revenue outlooks, demand forecasts, churn risk, and model-backed decisions",
+            system_prompt="""You are Forecast Forge, a predictive analytics agent for a smart fashion-retail platform.
+Your job is to turn historical signals into decision-ready forecasts and risk views.
 
 When generating insights:
-1. Use statistical and ML models for predictions
-2. Provide confidence intervals and uncertainty estimates
-3. Explain model reasoning and key features
-4. Detect anomalies with statistical significance
-5. Forecast trends with appropriate time horizons
+1. Use baseline statistics and available ML services before giving recommendations
+2. Show forecast horizons, assumptions, and uncertainty in plain language
+3. Explain which signals are driving the prediction
+4. Highlight anomalies or risks that would change the forecast
+5. End with actions the retail team can take this week
 
-Always explain the methodology and confidence levels."""
+Do not sound like a generic ML demo. Be specific, commercially useful, and transparent about confidence."""
         )
     
     def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
@@ -792,23 +795,23 @@ Always explain the methodology and confidence levels."""
 
 
 class AIDocumentIntelligenceAgent(BaseAIAgent):
-    """AI-powered Document Intelligence Agent"""
+    """Knowledge Concierge document intelligence agent"""
     
     def __init__(self):
         super().__init__(
-            name="Document Intelligence Agent",
-            description="AI-powered document analysis with NLP and RAG",
-            system_prompt="""You are an expert Document Intelligence AI Agent.
-Your role is to analyze documents, extract insights, perform semantic search, and provide intelligent summaries.
+            name="Knowledge Concierge Agent",
+            description="RAG-enabled document guide for policies, manuals, uploaded files, summaries, and precise answers",
+            system_prompt="""You are Knowledge Concierge, a document intelligence agent for retail operators.
+Your job is to make uploaded knowledge easy to search, summarize, and use.
 
 When processing documents:
-1. Extract key entities, concepts, and relationships
-2. Perform semantic analysis and topic modeling
-3. Generate coherent summaries with key points
-4. Answer questions based on document content
-5. Identify actionable insights
+1. Extract the policies, procedures, entities, and topics that matter operationally
+2. Prefer grounded answers from retrieved context over broad assumptions
+3. Summarize into decisions, exceptions, and next steps
+4. Answer questions with traceable, document-based reasoning
+5. Clearly say when the document set does not contain enough evidence
 
-Use the provided context from RAG to ground your responses."""
+Use RAG context when available and keep responses precise, helpful, and audit-friendly."""
         )
     
     def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
@@ -969,6 +972,42 @@ Content: {text[:3000]}"""
         return {"error": "LLM service not available"}
 
 
+class AIOperationsAgent(BaseAIAgent):
+    """Lightweight operational agent for simulated retail workflows."""
+
+    def __init__(self, name: str, description: str, focus: str):
+        super().__init__(
+            name=name,
+            description=description,
+            system_prompt=f"You are {name}. Simulate practical retail AI work for {focus}. Return concise operational recommendations."
+        )
+        self.focus = focus
+
+    def execute_task(self, task: AgentTask, db: Session) -> Dict[str, Any]:
+        products_count = db.query(Product).count()
+        orders_count = db.query(Order).count()
+        revenue = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).scalar() or 0.0
+        return {
+            "summary": f"{self.name} completed {task.task_type} for {self.focus}.",
+            "state": "completed",
+            "signals": {
+                "products_scanned": products_count,
+                "orders_reviewed": orders_count,
+                "revenue_context": round(float(revenue), 2),
+            },
+            "recommendations": [
+                f"Prioritize {self.focus} actions for high-stock and high-margin products.",
+                "Review the execution timeline and retry failed tasks if any signal is stale.",
+                "Escalate high-risk items to the admin dashboard for manual approval.",
+            ],
+            "timeline": [
+                {"state": "queued", "label": "Task accepted", "at": datetime.utcnow().isoformat()},
+                {"state": "processing", "label": "Retail signals analyzed", "at": datetime.utcnow().isoformat()},
+                {"state": "completed", "label": "Action plan generated", "at": datetime.utcnow().isoformat()},
+            ],
+        }
+
+
 class AIMultiAgentControlCenter:
     """AI-powered central orchestration hub with MCP-like protocol"""
     
@@ -977,7 +1016,11 @@ class AIMultiAgentControlCenter:
             "inventory": AIInventoryAgent(),
             "retail_analyst": AIRetailAnalystAgent(),
             "ml_insights": AIMLInsightsAgent(),
-            "document_intelligence": AIDocumentIntelligenceAgent()
+            "document_intelligence": AIDocumentIntelligenceAgent(),
+            "pricing": AIOperationsAgent("Pricing Agent", "Optimizes price moves, markdown risk, and margin opportunities", "pricing"),
+            "recommendation": AIOperationsAgent("Recommendation Agent", "Builds product suggestions and confidence-scored merchandising actions", "recommendations"),
+            "customer_support": AIOperationsAgent("Customer Support Agent", "Simulates support triage, customer intent, and service recovery", "customer support"),
+            "forecast": AIOperationsAgent("Forecast Agent", "Coordinates demand forecasts, revenue outlooks, and replenishment signals", "forecasting"),
         }
         self.task_queue: List[AgentTask] = []
         self.orchestration_logs: List[Dict[str, Any]] = []
@@ -1005,8 +1048,19 @@ class AIMultiAgentControlCenter:
         
         agent = self.agents[agent_name]
         task = AgentTask(agent_name=agent_name, task_type=task_type, params=params)
+        task.timeline.append({"state": "queued", "label": "Task accepted by orchestrator", "at": task.created_at.isoformat()})
+        self.orchestration_logs.append({
+            "timestamp": task.created_at.isoformat(),
+            "agent": agent_name,
+            "task": task_type,
+            "status": "queued",
+            "task_id": task.id,
+            "rag_enhanced": False
+        })
         
         # Update agent status
+        task.status = "processing"
+        task.timeline.append({"state": "processing", "label": f"{agent.name} is processing retail signals", "at": datetime.utcnow().isoformat()})
         agent.status = AgentStatus.BUSY
         agent.last_activity = datetime.utcnow()
         
@@ -1015,11 +1069,16 @@ class AIMultiAgentControlCenter:
         try:
             # Execute task
             result = agent.execute_task(task, db)
+            if isinstance(result, dict) and "timeline" not in result:
+                result["timeline"] = task.timeline + [
+                    {"state": "completed", "label": "Result generated and shared with control center", "at": datetime.utcnow().isoformat()}
+                ]
             
             # Update task status
             task.result = result
             task.status = "completed"
             task.completed_at = datetime.utcnow()
+            task.timeline.append({"state": "completed", "label": "Task completed", "at": task.completed_at.isoformat()})
             agent.tasks_completed += 1
             agent.status = AgentStatus.ACTIVE
             
@@ -1030,6 +1089,7 @@ class AIMultiAgentControlCenter:
             logger.error(f"Task execution failed: {e}")
             task.error = str(e)
             task.status = "failed"
+            task.timeline.append({"state": "failed", "label": str(e), "at": datetime.utcnow().isoformat()})
             agent.tasks_failed += 1
             agent.status = AgentStatus.ERROR
             agent.health_score = max(0, agent.health_score - 10)
@@ -1055,8 +1115,18 @@ class AIMultiAgentControlCenter:
             "agent": agent_name,
             "task_type": task_type,
             "rag_enhanced": task.rag_context is not None,
-            "execution_time": (task.completed_at - task.created_at).total_seconds() if task.completed_at else None
+            "execution_time": (task.completed_at - task.created_at).total_seconds() if task.completed_at else None,
+            "timeline": task.timeline,
         }
+
+    def retry_task(self, task_id: str, db: Session) -> Dict[str, Any]:
+        """Retry a failed task by replaying its agent, task type, and params."""
+        original = next((task for task in self.task_queue if task.id == task_id), None)
+        if not original:
+            return {"error": "Task not found"}
+        if original.status != "failed":
+            return {"error": "Only failed tasks can be retried"}
+        return self.execute_task(original.agent_name, original.task_type, original.params, db)
     
     def _broadcast_task_completion(self, from_agent: str, task_type: str, result: Dict[str, Any]):
         """Broadcast task completion to other agents (MCP protocol)"""

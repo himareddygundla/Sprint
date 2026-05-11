@@ -1,67 +1,117 @@
 {% extends 'base.html' %}
 {% block content %}
 <section class="container section product-page">
-  <div class="product-detail detail-card product-shell">
-    <div>
-      <img src="{{ product.image }}" alt="{{ product.name }}" />
+  <div class="product-detail detail-card product-shell" style="margin-top:24px;">
+    <div class="product-gallery">
+      <div class="zoom-frame">
+        <img id="mainProductImage" src="{{ product.image or fallback_image }}" alt="{{ product.name }}" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';" />
+      </div>
+      <div class="gallery-strip">
+        {% for image in gallery %}
+        <button type="button" class="gallery-thumb" data-image="{{ image }}"><img src="{{ image or fallback_image }}" alt="{{ product.name }} view {{ loop.index }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';" /></button>
+        {% endfor %}
+      </div>
+      <div class="meta-chips" style="margin-top:14px;">
+        <span>★ {{ '%.1f'|format(rating) }} customer rating</span>
+        <span>{{ product.delivery_info or 'Fast delivery in 2-4 days' }}</span>
+        <span>{% if product.stock > 0 %}{{ product.stock }} in stock{% else %}Out of stock{% endif %}</span>
+      </div>
     </div>
     <div class="stack-form">
-      <span class="category">{{ product.category }}</span>
-      <h2>{{ product.name }}</h2>
+      <span class="category">{{ product.category }}{% if product.subcategory %} / {{ product.subcategory }}{% endif %}</span>
+      <h1 style="margin:0; font-size:clamp(2rem,4vw,3rem);">{{ product.name }}</h1>
       <p>{{ product.description }}</p>
-      <div class="price-banner">₹{{ '%.0f'|format(product.price) }}</div>
-      <div class="meta-chips">
-        <span>Sizes: {{ product.sizes }}</span>
-        <span>Stock: {{ product.stock }}</span>
-        <span>Fast delivery</span>
+      <div class="price-banner">
+        ₹{{ '%.0f'|format(sale_price) }}
+        {% if product.discount_price %}<span class="strike-price">₹{{ '%.0f'|format(product.price) }}</span>{% endif %}
       </div>
-      <div class="product-actions-inline">
-        <form method="post" action="/cart/add/{{ product.id }}"><button class="btn btn-outline" type="submit">Add to Cart</button></form>
-        <form method="post" action="/wishlist/add/{{ product.id }}"><button class="btn btn-outline" type="submit">Add to Wishlist</button></form>
-      </div>
+      <div class="delivery-chip">Delivery estimate: {{ product.delivery_info or '2-4 days' }}</div>
 
       <form method="post" action="/checkout" class="checkout-form">
         <input type="hidden" name="product_id" value="{{ product.id }}" />
         <div class="grid-two">
-          <input type="number" name="quantity" value="1" min="1" max="{{ product.stock }}" required />
-          <select name="size" required>
-            {% for size in product.sizes.split(',') %}
-            <option value="{{ size.strip() }}">{{ size.strip() }}</option>
-            {% endfor %}
-          </select>
+          <label>Quantity
+            <input type="number" name="quantity" value="1" min="1" max="{{ product.stock }}" required {% if product.stock <= 0 %}disabled{% endif %} />
+          </label>
+          <label>Size / Option
+            <select name="size" required>
+              {% for size in (product.sizes or 'One Size').split(',') %}
+              <option value="{{ size.strip() }}">{{ size.strip() }}</option>
+              {% endfor %}
+            </select>
+          </label>
         </div>
-        <input type="text" name="customer_name" placeholder="Full Name" required />
-        <input type="text" name="phone" placeholder="Phone Number" required />
-        <textarea name="address" placeholder="Delivery Address" required></textarea>
-        <div class="grid-three">
-          <input type="text" name="city" placeholder="City" required />
-          <input type="text" name="state" placeholder="State" required />
-          <input type="text" name="pincode" placeholder="Pincode" required />
+        {% if product.colors %}
+        <div class="variant-row">
+          {% for color in product.colors.split(',') %}
+          <span class="variant-chip">{{ color.strip() }}</span>
+          {% endfor %}
         </div>
-        <div class="payment-box">
-          <label><input type="radio" name="payment_method" value="Online" checked /> Online Payment</label>
-          <label><input type="radio" name="payment_method" value="COD" /> Cash on Delivery</label>
-          <p class="muted">Demo payment gateway enabled. Online payment marks order as paid instantly.</p>
+        {% endif %}
+        <div class="product-actions-inline">
+          <button class="btn" type="submit" {% if product.stock <= 0 %}disabled{% endif %}>Buy Now</button>
+          <button class="btn btn-outline" type="submit" formaction="/cart/add/{{ product.id }}" formmethod="post" formnovalidate {% if product.stock <= 0 %}disabled{% endif %}>Add to Cart</button>
+          <button class="btn btn-outline" type="submit" formaction="/wishlist/add/{{ product.id }}" formmethod="post" formnovalidate>Add to Wishlist</button>
         </div>
-        <button class="btn" type="submit">Place Order</button>
+
+        <div class="detail-card" style="padding:16px;">
+          <h3 style="margin-top:0;">Delivery Details</h3>
+          <input type="text" name="customer_name" placeholder="Full Name" value="{{ user.name if user else '' }}" required />
+          <input type="text" name="phone" placeholder="Phone Number" value="{{ user.phone if user and user.phone else '' }}" required />
+          <textarea name="address" placeholder="Delivery Address" required></textarea>
+          <div class="grid-three">
+            <input type="text" name="city" placeholder="City" required />
+            <input type="text" name="state" placeholder="State" required />
+            <input type="text" name="pincode" placeholder="Pincode" required />
+          </div>
+          <div class="payment-box">
+            <label><input type="radio" name="payment_method" value="Online" checked /> Online Payment</label>
+            <label><input type="radio" name="payment_method" value="COD" /> Cash on Delivery</label>
+            <p class="muted">Demo payment gateway enabled. Online payment marks order as paid instantly.</p>
+          </div>
+        </div>
       </form>
     </div>
   </div>
 </section>
 
+<section class="container section product-info-panels">
+  <div class="detail-card">
+    <h2>Specifications</h2>
+    <div class="spec-grid">
+      {% for key, value in specifications.items() %}
+      <div><strong>{{ key }}</strong><span>{{ value }}</span></div>
+      {% else %}
+      <p>Detailed specifications will be updated soon.</p>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="detail-card">
+    <h2>Customer Reviews</h2>
+    <div class="review-list">
+      {% for review in reviews %}
+      <div class="review-row"><strong>{{ review.name }}</strong><span>★ {{ review.rating }}</span><p>{{ review.comment }}</p></div>
+      {% else %}
+      <p>No customer reviews yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
 <section class="container section">
   <div class="section-head">
-    <h2>You may also like</h2>
-    <p>Smart product recommendations</p>
+    <h2>Related Products</h2>
+    <p>Similar products and smart retail suggestions.</p>
   </div>
   <div class="product-grid mini-grid">
     {% for item in recommendations %}
     <article class="product-card glow-card">
-      <img src="{{ item.image }}" alt="{{ item.name }}" />
+      <img src="{{ item.image or fallback_image }}" alt="{{ item.name }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';" />
       <div class="product-info">
-        <span class="category">{{ item.category }}</span>
+        <span class="category">{{ item.category }}{% if item.subcategory %} / {{ item.subcategory }}{% endif %}</span>
         <h3>{{ item.name }}</h3>
-        <div class="product-meta"><strong>₹{{ '%.0f'|format(item.price) }}</strong><span>Stock: {{ item.stock }}</span></div>
+        <div class="product-rating">★ {{ '%.1f'|format(item.rating or (4.1 + (item.id % 8) / 10)) }}</div>
+        <div class="product-meta"><strong>₹{{ '%.0f'|format(item.discount_price or item.price) }}</strong><span>Stock: {{ item.stock }}</span></div>
         <a class="btn" href="/product/{{ item.id }}">View Product</a>
       </div>
     </article>
@@ -69,47 +119,14 @@
   </div>
 </section>
 
-{% if frequently_bought %}
-<section class="container section">
-  <div class="section-head">
-    <h2>Frequently Bought Together</h2>
-    <p>Customers who bought this also bought</p>
-  </div>
-  <div class="product-grid mini-grid">
-    {% for item in frequently_bought %}
-    <article class="product-card glow-card">
-      <img src="{{ item.image }}" alt="{{ item.name }}" />
-      <div class="product-info">
-        <span class="category">{{ item.category }}</span>
-        <h3>{{ item.name }}</h3>
-        <div class="product-meta"><strong>₹{{ '%.0f'|format(item.price) }}</strong><span>Stock: {{ item.stock }}</span></div>
-        <a class="btn" href="/product/{{ item.id }}">View Product</a>
-      </div>
-    </article>
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
-
-{% if similar_products and similar_products != recommendations %}
-<section class="container section">
-  <div class="section-head">
-    <h2>Similar Products</h2>
-    <p>AI-powered similarity matching</p>
-  </div>
-  <div class="product-grid mini-grid">
-    {% for item in similar_products %}
-    <article class="product-card glow-card">
-      <img src="{{ item.image }}" alt="{{ item.name }}" />
-      <div class="product-info">
-        <span class="category">{{ item.category }}</span>
-        <h3>{{ item.name }}</h3>
-        <div class="product-meta"><strong>₹{{ '%.0f'|format(item.price) }}</strong><span>Stock: {{ item.stock }}</span></div>
-        <a class="btn" href="/product/{{ item.id }}">View Product</a>
-      </div>
-    </article>
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const main = document.getElementById('mainProductImage');
+  document.querySelectorAll('.gallery-thumb').forEach(button => {
+    button.addEventListener('click', () => {
+      main.src = button.dataset.image;
+    });
+  });
+});
+</script>
 {% endblock %}

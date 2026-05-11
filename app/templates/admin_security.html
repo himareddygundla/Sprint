@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container" style="max-width: 1180px; margin-top: 40px;">
+    <style>
+        .security-head{display:flex;justify-content:space-between;gap:18px;align-items:end;margin-bottom:24px}
+        .security-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+        .security-card{background:rgba(255,255,255,.92);border:1px solid rgba(15,23,42,.08);border-radius:8px;padding:22px;box-shadow:0 12px 30px rgba(15,23,42,.08)}
+        .security-card h2{margin:0 0 16px;font-size:1.15rem}
+        .metric-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:20px}
+        .metric{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px}
+        .metric strong{display:block;font-size:1.7rem;color:#0f172a}
+        .field{margin-bottom:14px}
+        .field label{display:block;margin-bottom:6px;font-weight:600;color:#334155}
+        .field input,.field select{width:100%;padding:10px 12px;border:1px solid #dbe3ef;border-radius:6px;background:#fff}
+        .session-row,.audit-row{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:13px 0;border-bottom:1px solid #edf2f7}
+        .session-row:last-child,.audit-row:last-child{border-bottom:0}
+        .muted{color:#64748b;font-size:.9rem}
+        .badge{display:inline-flex;padding:4px 8px;border-radius:999px;background:#e0f2fe;color:#075985;font-size:.75rem;font-weight:700}
+        .toast{display:none;margin-bottom:18px;padding:12px 14px;border-radius:6px;font-weight:600}
+        .toast.ok{display:block;background:#dcfce7;color:#166534}
+        .toast.err{display:block;background:#fee2e2;color:#991b1b}
+        @media(max-width:900px){.security-grid,.metric-row{grid-template-columns:1fr}.security-head{display:block}}
+    </style>
+
+    <div class="security-head">
+        <div>
+            <span class="tag">Admin Security</span>
+            <h1 style="margin:10px 0 6px;">Security</h1>
+            <p style="margin:0;color:#64748b;">Password controls, active sessions, audit activity, and security preferences.</p>
+        </div>
+        <a href="/admin/settings" class="btn btn-outline">Open Settings</a>
+    </div>
+
+    <div id="securityToast" class="toast"></div>
+
+    <div class="metric-row">
+        <div class="metric"><span class="muted">Active Sessions</span><strong id="activeSessionCount">{{ sessions|length }}</strong></div>
+        <div class="metric"><span class="muted">Total Logins</span><strong>{{ analytics.total_logins }}</strong></div>
+        <div class="metric"><span class="muted">Audit Events</span><strong>{{ audit_logs|length }}</strong></div>
+    </div>
+
+    <div class="security-grid">
+        <section class="security-card">
+            <h2>Password Update</h2>
+            <form data-endpoint="/api/admin/security/password">
+                <div class="field">
+                    <label for="currentPassword">Current Password</label>
+                    <input id="currentPassword" name="current_password" type="password" autocomplete="current-password" required>
+                </div>
+                <div class="field">
+                    <label for="newPassword">New Password</label>
+                    <input id="newPassword" name="new_password" type="password" autocomplete="new-password" minlength="6" required>
+                </div>
+                <div class="field">
+                    <label for="confirmPassword">Confirm New Password</label>
+                    <input id="confirmPassword" name="confirm_password" type="password" autocomplete="new-password" minlength="6" required>
+                </div>
+                <button class="btn" type="submit">Update Password</button>
+            </form>
+        </section>
+
+        <section class="security-card">
+            <h2>Security Preferences</h2>
+            <form data-endpoint="/api/admin/settings/sections/security">
+                <div class="field">
+                    <label for="sessionTimeout">Session Timeout Minutes</label>
+                    <input id="sessionTimeout" name="session_timeout_minutes" type="number" min="5" value="{{ settings_data.security.session_timeout_minutes }}">
+                </div>
+                <label class="session-row">
+                    <span><strong>Strong Passwords</strong><span class="muted">Require minimum password strength for admin updates.</span></span>
+                    <input type="checkbox" name="require_strong_passwords" {% if settings_data.security.require_strong_passwords %}checked{% endif %}>
+                </label>
+                <label class="session-row">
+                    <span><strong>New Login Alerts</strong><span class="muted">Notify admins when a new session is created.</span></span>
+                    <input type="checkbox" name="notify_on_new_login" {% if settings_data.security.notify_on_new_login %}checked{% endif %}>
+                </label>
+                <button class="btn" type="submit" style="margin-top:14px;">Save Security Preferences</button>
+            </form>
+        </section>
+
+        <section class="security-card">
+            <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;">
+                <h2 style="margin:0;">Active Sessions</h2>
+                <button class="btn btn-outline" type="button" id="revokeAllSessions">Revoke Others</button>
+            </div>
+            <div id="sessionsList">
+                {% if sessions %}
+                    {% for session in sessions %}
+                    <div class="session-row" data-session-id="{{ session.session_id }}">
+                        <div>
+                            <strong>{{ session.browser or "Unknown" }} on {{ session.device_type or "Device" }}</strong>
+                            {% if session.session_id == current_session_id %}<span class="badge">Current</span>{% endif %}
+                            <div class="muted">IP {{ session.ip_address or "unknown" }} | Last active {{ session.last_activity.strftime('%Y-%m-%d %H:%M') if session.last_activity else "unknown" }}</div>
+                        </div>
+                        {% if session.session_id != current_session_id %}
+                        <button class="btn btn-outline revoke-session" type="button">Revoke</button>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <p class="muted">No active sessions found.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="security-card">
+            <h2>Recent Audit Activity</h2>
+            {% if audit_logs %}
+                {% for log in audit_logs[:12] %}
+                <div class="audit-row">
+                    <div>
+                        <strong>{{ log.action }}</strong>
+                        <div class="muted">{{ log.entity_type }}{% if log.entity_id %} #{{ log.entity_id }}{% endif %}</div>
+                    </div>
+                    <span class="muted">{{ log.created_at.strftime('%Y-%m-%d %H:%M') if log.created_at else "" }}</span>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p class="muted">No audit activity is available yet.</p>
+            {% endif %}
+        </section>
+    </div>
+</div>
+
+<script>
+(() => {
+    const toast = document.getElementById('securityToast');
+    const showToast = (message, ok = true) => {
+        if (!toast) return;
+        toast.textContent = message;
+        toast.className = `toast ${ok ? 'ok' : 'err'}`;
+        window.setTimeout(() => { toast.className = 'toast'; }, 4500);
+    };
+
+    const postJson = async (url, payload = {}) => {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.success === false) throw new Error(data.error || data.detail || 'Request failed');
+        return data;
+    };
+
+    document.querySelectorAll('form[data-endpoint]').forEach(form => {
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            const button = form.querySelector('button[type="submit"]');
+            const payload = {};
+            new FormData(form).forEach((value, key) => { payload[key] = value; });
+            form.querySelectorAll('input[type="checkbox"]').forEach(input => { payload[input.name] = input.checked; });
+            if (button) button.disabled = true;
+            try {
+                const data = await postJson(form.dataset.endpoint, payload);
+                showToast(data.message || 'Saved');
+                if (form.dataset.endpoint.includes('/password')) form.reset();
+            } catch (error) {
+                showToast(error.message || 'Security service is unavailable', false);
+            } finally {
+                if (button) button.disabled = false;
+            }
+        });
+    });
+
+    document.querySelectorAll('.revoke-session').forEach(button => {
+        button.addEventListener('click', async () => {
+            const row = button.closest('[data-session-id]');
+            if (!row) return;
+            button.disabled = true;
+            try {
+                const data = await postJson('/api/admin/security/sessions/revoke', {session_id: row.dataset.sessionId});
+                row.remove();
+                showToast(data.message || 'Session revoked');
+                const count = document.getElementById('activeSessionCount');
+                if (count) count.textContent = String(Math.max(1, Number(count.textContent || 1) - 1));
+            } catch (error) {
+                showToast(error.message || 'Could not revoke session', false);
+                button.disabled = false;
+            }
+        });
+    });
+
+    const revokeAll = document.getElementById('revokeAllSessions');
+    if (revokeAll) {
+        revokeAll.addEventListener('click', async () => {
+            revokeAll.disabled = true;
+            try {
+                const data = await postJson('/api/admin/security/sessions/revoke-all');
+                document.querySelectorAll('#sessionsList [data-session-id]').forEach(row => {
+                    if (!row.querySelector('.badge')) row.remove();
+                });
+                const count = document.getElementById('activeSessionCount');
+                if (count) count.textContent = '1';
+                showToast(data.message || 'Other sessions revoked');
+            } catch (error) {
+                showToast(error.message || 'Could not revoke sessions', false);
+            } finally {
+                revokeAll.disabled = false;
+            }
+        });
+    }
+})();
+</script>
+{% endblock %}

@@ -128,7 +128,7 @@ class PDFProductSupport:
 
 
 class CustomerSupportAgent:
-    """Enhanced Customer Support Agent with AI capabilities"""
+    """Style Concierge support agent with AI capabilities"""
     
     def __init__(self):
         self.memory = ConversationMemory()
@@ -178,7 +178,7 @@ class CustomerSupportAgent:
         history = self.memory.get_history(self._get_user_id(user_email))
         
         if not history:
-            return "Hi! I'm your AI Customer Support Assistant. I can help you with product recommendations, order tracking, returns, refunds, and any shopping questions. How can I assist you today?"
+            return "Hi! I'm Style Concierge, your Fashion Hub shopping support guide. I can help with product picks, order tracking, returns, refunds, and shopping questions. How can I help today?"
         
         if context["order_tracking_count"] > 2:
             return "Welcome back! I see you've been checking on your orders. Is there anything specific about your deliveries I can help you with?"
@@ -211,39 +211,20 @@ class CustomerSupportAgent:
     def _get_ai_enhanced_response(self, query: str, context: str, user_email: Optional[str]) -> Optional[str]:
         """Get AI-enhanced response using Azure OpenAI (if configured)"""
         try:
-            from app.config import settings
-            
-            if settings.llm_provider == "azure" and settings.openai_api_key:
-                from openai import AzureOpenAI
-                
-                client = AzureOpenAI(
-                    api_key=settings.openai_api_key,
-                    api_version="2024-02-15-preview",
-                    azure_endpoint=settings.azure_endpoint if hasattr(settings, 'azure_endpoint') else None
+            from app.services.llm_service import llm_service
+
+            if llm_service.is_available():
+                system_prompt = """You are Style Concierge, the customer support agent for Fashion Hub Store.
+You help customers with product recommendations, order tracking, returns, refunds, and shopping assistance.
+Sound warm, specific, and fashion-retail aware. Keep answers concise, ask one useful follow-up when needed,
+and suggest human support when the available data cannot answer safely."""
+                result = llm_service.generate_response(
+                    prompt=f"Context:\n{context}\n\nUser Query: {query}",
+                    system_prompt=system_prompt,
+                    temperature=0.7,
                 )
-                
-                system_prompt = """You are a helpful customer support assistant for StyleHub AI Store. 
-                You help customers with:
-                - Product recommendations and information
-                - Order tracking and status
-                - Returns and refunds
-                - General shopping assistance
-                
-                Be friendly, concise, and helpful. If you don't know something, suggest contacting human support."""
-                
-                messages = [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": f"Context:\n{context}\n\nUser Query: {query}"}
-                ]
-                
-                response = client.chat.completions.create(
-                    model="gpt-4",
-                    messages=messages,
-                    max_tokens=300,
-                    temperature=0.7
-                )
-                
-                return response.choices[0].message.content
+                if result.get("success"):
+                    return result.get("response")
         except Exception as e:
             print(f"AI enhancement error: {e}")
             return None

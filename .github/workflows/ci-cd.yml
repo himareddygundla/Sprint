@@ -188,7 +188,7 @@ jobs:
       if: always()
       with:
         webhook: ${{ secrets.TEAMS_WEBHOOK_URL }}
-        title: "StyleHub Deployment ${{ job.status }}"
+        title: "Fashion Hub Deployment ${{ job.status }}"
         message: |
           Commit: ${{ github.sha }}
           Branch: ${{ github.ref }}

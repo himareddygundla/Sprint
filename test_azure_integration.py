@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test script for Azure OpenAI integration in StyleHub AI Store
+Test script for Azure OpenAI integration in Fashion Hub Store
 Run this script to verify that your Azure OpenAI configuration is working correctly.
 """
 
@@ -27,7 +27,7 @@ def test_azure_openai_integration():
     # Check environment variables
     print("\n📋 Checking Environment Configuration:")
     azure_endpoint = os.getenv('AZURE_OPENAI_ENDPOINT', '')
-    azure_key = os.getenv('AZURE_OPENAI_KEY', '')
+    azure_key = os.getenv('AZURE_OPENAI_API_KEY', '')
     azure_deployment = os.getenv('AZURE_OPENAI_DEPLOYMENT', '')
     azure_api_version = os.getenv('AZURE_OPENAI_API_VERSION', '')
 
@@ -40,9 +40,9 @@ def test_azure_openai_integration():
         print("\n❌ Missing Azure OpenAI configuration. Please update your .env file:")
         print("""
 AZURE_OPENAI_ENDPOINT=https://your-resource-name.openai.azure.com/
-AZURE_OPENAI_KEY=your-azure-openai-key
+AZURE_OPENAI_API_KEY=your-azure-openai-key
 AZURE_OPENAI_DEPLOYMENT=your-deployment-name
-AZURE_OPENAI_API_VERSION=2024-02-01
+AZURE_OPENAI_API_VERSION=2024-02-15-preview
         """)
         return False
 

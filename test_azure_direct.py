@@ -12,7 +12,7 @@ load_dotenv()
 
 # Get Azure configuration
 endpoint = os.getenv('AZURE_OPENAI_ENDPOINT')
-key = os.getenv('AZURE_OPENAI_KEY')
+key = os.getenv('AZURE_OPENAI_API_KEY')
 deployment = os.getenv('AZURE_OPENAI_DEPLOYMENT')
 api_version = os.getenv('AZURE_OPENAI_API_VERSION')
 
@@ -25,6 +25,9 @@ print()
 
 try:
     # Initialize client
+    if not all([endpoint, key, deployment, api_version]):
+        raise ValueError("Set AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT, and AZURE_OPENAI_API_VERSION")
+
     client = AzureOpenAI(
         api_key=key,
         azure_endpoint=endpoint,

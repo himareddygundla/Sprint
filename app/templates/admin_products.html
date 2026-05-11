@@ -73,7 +73,7 @@
                     {% for product in products %}
                     <tr style="border-bottom: 1px solid #f0f0f0;" data-product-id="{{ product.id }}">
                         <td style="padding: 15px;">
-                            <img src="{{ product.image }}" alt="{{ product.name }}" 
+                            <img src="{{ product.image or fallback_image }}" alt="{{ product.name }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';"
                                  style="width: 60px; height: 60px; object-fit: cover; border-radius: 8px;">
                         </td>
                         <td style="padding: 15px;">
@@ -136,6 +136,10 @@
                 <input type="text" name="category" required placeholder="e.g., Men, Women, Kids" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
             </div>
             <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Subcategory</label>
+                <input type="text" name="subcategory" placeholder="e.g., Sneakers, Audio, Serums" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
                 <label style="display: block; margin-bottom: 5px; font-weight: 600;">Description</label>
                 <textarea name="description" rows="3" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;"></textarea>
             </div>
@@ -152,6 +156,30 @@
             <div style="margin-bottom: 20px;">
                 <label style="display: block; margin-bottom: 5px; font-weight: 600;">Sizes</label>
                 <input type="text" name="sizes" value="S,M,L,XL" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Discount Price</label>
+                <input type="number" name="discount_price" step="0.01" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Rating</label>
+                <input type="number" name="rating" min="0" max="5" step="0.1" value="4.3" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Colors / Variants</label>
+                <input type="text" name="colors" placeholder="Black,Blue,White" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Delivery Info</label>
+                <input type="text" name="delivery_info" value="Fast delivery in 2-4 days" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Image URL</label>
+                <input type="url" name="image_url" placeholder="https://..." style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 20px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Upload Image</label>
+                <input type="file" name="image_file" accept="image/*" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
             </div>
             <div style="display: flex; gap: 10px; justify-content: flex-end;">
                 <button type="button" onclick="closeAddModal()" class="btn" style="background: #e5e7eb; color: #374151;">Cancel</button>
@@ -176,6 +204,10 @@
                 <input type="text" name="category" id="editCategory" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
             </div>
             <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Subcategory</label>
+                <input type="text" name="subcategory" id="editSubcategory" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
                 <label style="display: block; margin-bottom: 5px; font-weight: 600;">Description</label>
                 <textarea name="description" id="editDescription" rows="3" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;"></textarea>
             </div>
@@ -192,6 +224,30 @@
             <div style="margin-bottom: 20px;">
                 <label style="display: block; margin-bottom: 5px; font-weight: 600;">Sizes</label>
                 <input type="text" name="sizes" id="editSizes" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Discount Price</label>
+                <input type="number" name="discount_price" id="editDiscountPrice" step="0.01" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Rating</label>
+                <input type="number" name="rating" id="editRating" min="0" max="5" step="0.1" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Colors / Variants</label>
+                <input type="text" name="colors" id="editColors" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Delivery Info</label>
+                <input type="text" name="delivery_info" id="editDeliveryInfo" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Image URL</label>
+                <input type="url" name="image_url" id="editImageUrl" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            </div>
+            <div style="margin-bottom: 20px;">
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Upload New Image</label>
+                <input type="file" name="image_file" accept="image/*" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
             </div>
             <div style="display: flex; gap: 10px; justify-content: flex-end;">
                 <button type="button" onclick="closeEditModal()" class="btn" style="background: #e5e7eb; color: #374151;">Cancel</button>
@@ -220,6 +276,9 @@ function closeEditModal() {
 async function handleAddSubmit(e) {
     e.preventDefault();
     const formData = new FormData(e.target);
+    for (const [key, value] of [...formData.entries()]) {
+        if (value === '' || (value instanceof File && !value.name)) formData.delete(key);
+    }
     
     try {
         const response = await fetch('/api/admin/products', {
@@ -261,9 +320,16 @@ async function editProduct(productId) {
             document.getElementById('editProductId').value = product.id;
             document.getElementById('editName').value = product.name || '';
             document.getElementById('editCategory').value = product.category || '';
+            document.getElementById('editSubcategory').value = product.subcategory || '';
+            document.getElementById('editDescription').value = product.description || '';
             document.getElementById('editPrice').value = product.price || '';
+            document.getElementById('editDiscountPrice').value = product.discount_price || '';
+            document.getElementById('editRating').value = product.rating || '';
             document.getElementById('editStock').value = product.stock || '';
             document.getElementById('editSizes').value = product.sizes || '';
+            document.getElementById('editColors').value = product.colors || '';
+            document.getElementById('editDeliveryInfo').value = product.delivery_info || '';
+            document.getElementById('editImageUrl').value = product.image || '';
             document.getElementById('editModal').style.display = 'flex';
         } else {
             alert('Product not found or invalid data received');
@@ -278,6 +344,9 @@ async function handleEditSubmit(e) {
     e.preventDefault();
     const formData = new FormData(e.target);
     const productId = formData.get('product_id');
+    for (const [key, value] of [...formData.entries()]) {
+        if (key !== 'product_id' && (value === '' || (value instanceof File && !value.name))) formData.delete(key);
+    }
     
     try {
         const response = await fetch(`/api/admin/products/${productId}`, {
@@ -355,7 +424,7 @@ function updateProductsTable(products) {
     tbody.innerHTML = products.map(product => `
         <tr style="border-bottom: 1px solid #f0f0f0;" data-product-id="${product.id}">
             <td style="padding: 15px;">
-                <img src="${product.image}" alt="${product.name}" 
+                <img src="${product.thumbnail || product.image}" alt="${product.name}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';"
                      style="width: 60px; height: 60px; object-fit: cover; border-radius: 8px;">
             </td>
             <td style="padding: 15px;">

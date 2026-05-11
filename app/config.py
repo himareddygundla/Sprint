@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,7 +9,7 @@ class Settings(BaseSettings):
         case_sensitive=False
     )
     
-    app_name: str = "StyleHub AI Store"
+    app_name: str = "Fashion Hub Store"
     secret_key: str = "change-me-please"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
@@ -18,15 +19,15 @@ class Settings(BaseSettings):
     mongodb_db: str = "ai_support_store"
     admin_email: str = "admin@stylehub.com"
     admin_password: str = "Admin@123"
-    llm_provider: str = "offline"
+    llm_provider: str = "azure"
     google_api_key: str = ""
-    openai_api_key: str = ""
     
     # Azure OpenAI Settings
     azure_openai_endpoint: str = ""
-    azure_openai_key: str = ""
-    azure_openai_deployment: str = "gpt-4"
+    azure_openai_api_key: str = Field(default="", validation_alias="AZURE_OPENAI_API_KEY")
+    azure_openai_deployment: str = "gpt-4o-mini"
     azure_openai_api_version: str = "2024-02-15-preview"
+    azure_openai_embedding_deployment: str = ""
     azure_endpoint: str = ""
     azure_storage_connection_string: str = ""
     azure_subscription_id: str = ""

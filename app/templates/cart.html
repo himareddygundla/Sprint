@@ -5,10 +5,19 @@
   <div class="order-list">
     {% for cart_item, product in items %}
     <div class="order-card glow-card order-card-grid">
-      <a href="/product/{{ product.id }}"><h3>{{ product.name }}</h3><p>{{ product.category }}</p><p>Qty: {{ cart_item.quantity }}</p></a>
+      <a href="/product/{{ product.id }}" class="cart-product-link">
+        <img class="cart-product-image" src="{{ product.image or fallback_image }}" alt="{{ product.name }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image }}';" />
+        <span><h3>{{ product.name }}</h3><p>{{ product.category }}{% if product.subcategory %} / {{ product.subcategory }}{% endif %}</p></span>
+      </a>
       <div>
-        <strong>₹{{ '%.0f'|format(product.price) }}</strong>
-        <p>Subtotal: ₹{{ '%.0f'|format(product.price * cart_item.quantity) }}</p>
+        <strong>₹{{ '%.0f'|format(product.discount_price or product.price) }}</strong>
+        <p>Subtotal: ₹{{ '%.0f'|format((product.discount_price or product.price) * cart_item.quantity) }}</p>
+        <form method="post" action="/cart/update/{{ product.id }}" class="quantity-form">
+          <label>Qty
+            <input type="number" name="quantity" min="0" max="{{ product.stock }}" value="{{ cart_item.quantity }}" />
+          </label>
+          <button class="btn btn-outline" type="submit">Update</button>
+        </form>
       </div>
       <div class="order-actions-inline">
         <a class="btn btn-outline" href="/product/{{ product.id }}">View Product</a>

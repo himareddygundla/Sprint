@@ -1,190 +1,132 @@
 {% extends 'base.html' %}
 {% block content %}
-<section class="container section">
-    <div class="section-head">
+<section class="container section admin-overview">
+    <style>
+        .admin-overview { max-width: 1500px; }
+        .admin-hero { display:flex; justify-content:space-between; gap:18px; align-items:end; margin-bottom:24px; }
+        .overview-cards { display:grid; grid-template-columns: repeat(5, 1fr); gap:16px; margin-bottom:24px; }
+        .overview-card { position:relative; overflow:hidden; transition:transform .25s ease, box-shadow .25s ease; }
+        .overview-card:hover { transform:translateY(-5px); box-shadow:0 26px 60px rgba(236,72,153,.18) !important; }
+        .overview-card strong { display:block; font-size:1.7rem; margin:8px 0 4px; color:#111827; }
+        .overview-card small { color:#64748b; }
+        .chart-grid { display:grid; grid-template-columns: 1.3fr .7fr; gap:20px; margin-bottom:20px; }
+        .chart-card { min-height:360px; }
+        .chart-tools { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:14px; }
+        .segmented { display:flex; background:#FFF7F8; border:1px solid #FBCFE8; border-radius:999px; padding:4px; }
+        .segmented button { border:0; background:transparent; padding:8px 14px; border-radius:999px; font-weight:800; cursor:pointer; color:#9D174D; }
+        .segmented button.active { background:#EC4899; color:white; }
+        .ops-grid { display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+        .activity-row { display:grid; grid-template-columns: 1fr auto; gap:12px; padding:14px 0; border-bottom:1px solid #FDECEF; }
+        .status-pill { padding:6px 10px; border-radius:999px; font-weight:800; font-size:.78rem; background:#EEF2FF; color:#4338CA; }
+        @media (max-width:1100px){ .overview-cards{grid-template-columns:repeat(2,1fr);} .chart-grid,.ops-grid{grid-template-columns:1fr;} }
+        @media (max-width:620px){ .overview-cards{grid-template-columns:1fr;} .admin-hero{display:block;} }
+    </style>
+
+    <div class="admin-hero">
         <div>
-            <h2>Admin Dashboard</h2>
-            <p>Manage products, orders, support tickets, knowledge base, and analytics.</p>
+            <span class="tag">Retail command overview</span>
+            <h1 style="margin:12px 0 6px;">Fashion Hub Operations Dashboard</h1>
+            <p>Live-style snapshot of revenue, fulfillment, inventory risk, customer activity, and category momentum.</p>
+        </div>
+        <div class="product-tools">
+            <a class="btn btn-outline" href="/admin/products">Products</a>
+            <a class="btn btn-outline" href="/admin/orders">Orders</a>
+            <a class="btn" href="/admin/forecast">Forecast</a>
         </div>
     </div>
 
-    <!-- Quick Action Links -->
-    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 25px;">
-        <a href="/admin/products" class="glass-card" style="text-decoration: none; text-align: center; padding: 20px; background: linear-gradient(135deg, #667eea20, #764ba220);">
-            <div style="font-size: 1.5rem; margin-bottom: 8px;">🛍️</div>
-            <div style="font-weight: 600; color: var(--primary);">Products</div>
-            <div style="font-size: 0.8rem; color: #666;">Manage Catalog</div>
-        </a>
-        <a href="/admin/orders" class="glass-card" style="text-decoration: none; text-align: center; padding: 20px; background: linear-gradient(135deg, #3b82f620, #2563eb20);">
-            <div style="font-size: 1.5rem; margin-bottom: 8px;">🧾</div>
-            <div style="font-weight: 600; color: #2563eb;">Orders</div>
-            <div style="font-size: 0.8rem; color: #666;">View & Manage</div>
-        </a>
-        <a href="/admin/tickets" class="glass-card" style="text-decoration: none; text-align: center; padding: 20px; background: linear-gradient(135deg, #f59e0b20, #d9770620);">
-            <div style="font-size: 1.5rem; margin-bottom: 8px;">🎫</div>
-            <div style="font-weight: 600; color: #d97706;">Tickets</div>
-            <div style="font-size: 0.8rem; color: #666;">Support Center</div>
-        </a>
-        <a href="/admin/customers" class="glass-card" style="text-decoration: none; text-align: center; padding: 20px; background: linear-gradient(135deg, #10b98120, #05966920);">
-            <div style="font-size: 1.5rem; margin-bottom: 8px;">👥</div>
-            <div style="font-weight: 600; color: #059669;">Customers</div>
-            <div style="font-size: 0.8rem; color: #666;">CRM Dashboard</div>
-        </a>
+    <div class="overview-cards">
+        {% for card in dashboard_data.cards %}
+        <div class="detail-card overview-card">
+            <span class="category">{{ card.label }}</span>
+            <strong>{{ card.value }}</strong>
+            <small>{{ card.hint }}</small>
+        </div>
+        {% endfor %}
     </div>
 
-    <div class="admin-metrics">
-        <div class="metric-card gradient-panel"><h3>Chats</h3><p>{{ metrics.chats }}</p></div>
-        <div class="metric-card gradient-panel"><h3>Tickets</h3><p>{{ metrics.tickets }}</p></div>
-        <div class="metric-card gradient-panel"><h3>Orders</h3><p>{{ total_orders }}</p></div>
-        <div class="metric-card gradient-panel"><h3>Revenue</h3><p>₹{{ '%.0f'|format(revenue) }}</p></div>
+    <div class="chart-grid">
+        <div class="detail-card chart-card">
+            <div class="chart-tools">
+                <div><h3 style="margin:0;">Revenue Trend</h3><p style="margin:4px 0 0;">Weekly and monthly performance toggle.</p></div>
+                <div class="segmented"><button class="active" id="weeklyBtn" type="button">Weekly</button><button id="monthlyBtn" type="button">Monthly</button></div>
+            </div>
+            <canvas id="revenueTrendChart"></canvas>
+        </div>
+        <div class="detail-card chart-card">
+            <h3 style="margin-top:0;">Order Status Mix</h3>
+            <canvas id="statusDonutChart"></canvas>
+        </div>
     </div>
 
-    <div class="analytics-strip">
-        <div class="detail-card"><strong>Positive</strong><p>{{ metrics.sentiment_breakdown.positive }}</p></div>
-        <div class="detail-card"><strong>Neutral</strong><p>{{ metrics.sentiment_breakdown.neutral }}</p></div>
-        <div class="detail-card"><strong>Negative</strong><p>{{ metrics.sentiment_breakdown.negative }}</p></div>
+    <div class="chart-grid">
+        <div class="detail-card chart-card">
+            <h3 style="margin-top:0;">Category-Wise Sales</h3>
+            <canvas id="categorySalesChart"></canvas>
+        </div>
+        <div class="detail-card chart-card">
+            <h3 style="margin-top:0;">Top Products</h3>
+            <canvas id="topProductsChart"></canvas>
+        </div>
     </div>
 
-    <div class="admin-grid">
+    <div class="ops-grid">
         <div class="detail-card">
-            <h3>Add Product</h3>
-            <form method="post" action="/admin/product/add" class="stack-form">
-                <input name="sku" placeholder="SKU" required />
-                <input name="name" placeholder="Product Name" required />
-                <input name="category" placeholder="Category" required />
-                <textarea name="description" placeholder="Description" required></textarea>
-                <input type="number" step="0.01" name="price" placeholder="Price" required />
-                <input type="number" name="stock" placeholder="Stock" required />
-                <input name="image" placeholder="Image URL" required />
-                <input name="sizes" placeholder="Sizes e.g. S,M,L" required />
-                <button class="btn">Add Product</button>
-            </form>
+            <h3 style="margin-top:0;">Recent Retail Activity</h3>
+            {% for item in dashboard_data.recent_activities %}
+            <div class="activity-row">
+                <div>
+                    <strong>{{ item.actor }}</strong>
+                    <p style="margin:4px 0;">{{ item.action }}</p>
+                    <small>{{ item.city }} • {{ item.time }}</small>
+                </div>
+                <span class="status-pill">{{ item.status }}</span>
+            </div>
+            {% endfor %}
         </div>
         <div class="detail-card">
-            <h3>Upload Knowledge Base</h3>
-            <form method="post" action="/admin/upload-kb" enctype="multipart/form-data" class="stack-form">
-                <input type="file" name="file" accept=".txt" required />
-                <button class="btn">Upload TXT</button>
-            </form>
-            <div class="demo-box">
-                <strong>Admin Credentials</strong><br>
-                {{ admin_email }} / {{ admin_password }}
+            <h3 style="margin-top:0;">Recent Orders</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Order</th><th>Customer</th><th>City</th><th>Status</th><th>Total</th></tr></thead>
+                    <tbody>
+                    {% set demo_cities = ['Bengaluru','Mumbai','Hyderabad','Delhi','Pune','Chennai','Kochi','Ahmedabad'] %}
+                    {% for order in orders[:8] %}
+                    <tr>
+                        <td>FHX-{{ 48200 + loop.index }}</td>
+                        <td>{{ ['Aarav Mehta','Nisha Kapoor','Karan Iyer','Meera Shah','Riya Nair','Kabir Sethi','Ananya Rao','Dev Malhotra'][loop.index0] }}</td>
+                        <td>{{ demo_cities[loop.index0] }}</td>
+                        <td><span class="status-pill">{{ order.status }}</span></td>
+                        <td>₹{{ '%.0f'|format(order.total_amount) }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
-
-    <div class="detail-card">
-        <h3>Products</h3>
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th>SKU</th><th>Name</th><th>Price</th><th>Stock</th><th>Update</th></tr></thead>
-                <tbody>
-                {% for product in products %}
-                <tr>
-                    <td>{{ product.sku }}</td>
-                    <td>{{ product.name }}</td>
-                    <td>₹{{ '%.0f'|format(product.price) }}</td>
-                    <td>{{ product.stock }}</td>
-                    <td>
-                        <form method="post" action="/admin/product/{{ product.id }}/edit" class="table-form">
-                            <input type="number" step="0.01" name="price" value="{{ product.price }}" required />
-                            <input type="number" name="stock" value="{{ product.stock }}" required />
-                            <button class="btn btn-small">Save</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <div class="detail-card">
-        <h3>Recent Orders</h3>
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Return</th><th>Payment</th><th>Tracking</th><th>Update</th></tr></thead>
-                <tbody>
-                {% for order in orders %}
-                <tr>
-                    <td>{{ order.order_number }}</td>
-                    <td>{{ order.customer_name }}</td>
-                    <td>{{ order.status }}</td>
-                    <td>{{ order.payment_method }} / {{ order.payment_status }}</td>
-                    <td>{{ order.tracking_id }}</td>
-                    <td>
-                        <form method="post" action="/admin/order/{{ order.id }}/status" class="table-form">
-                            <select name="status">
-                                <option {% if order.status=='Confirmed' %}selected{% endif %}>Confirmed</option>
-                                <option {% if order.status=='Packed' %}selected{% endif %}>Packed</option>
-                                <option {% if order.status=='Shipped' %}selected{% endif %}>Shipped</option>
-                                <option {% if order.status=='Out for Delivery' %}selected{% endif %}>Out for Delivery</option>
-                                <option {% if order.status=='Delivered' %}selected{% endif %}>Delivered</option>
-                                <option {% if order.status=='Cancelled' %}selected{% endif %}>Cancelled</option>
-                            </select>
-                            <button class="btn btn-small">Update</button>
-                        </form>
-                        {% if order.return_status == "Return Requested" %}
-                        <form method="post" action="/admin/order/{{ order.id }}/approve-return" class="table-form">
-                            <button class="btn btn-small" type="submit">Approve Return</button>
-                        </form>
-                        {% endif %}
-
-                        {% if order.return_status == "Return Approved" %}
-                        <form method="post" action="/admin/order/{{ order.id }}/complete-return" class="table-form">
-                            <button class="btn btn-small" type="submit">Mark Returned</button>
-                        </form>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <div class="detail-card">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-            <h3 style="margin: 0;">Support Tickets</h3>
-            <a href="/admin/tickets" class="btn" style="padding: 8px 16px; font-size: 0.85rem;">View All Tickets →</a>
-        </div>
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th>Ticket</th><th>Email</th><th>Issue</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>
-                {% for ticket in tickets %}
-                <tr>
-                    <td>{{ ticket.ticket_number }}</td>
-                    <td>{{ ticket.customer_email }}</td>
-                    <td>{{ ticket.subject[:40] }}{% if ticket.subject|length > 40 %}...{% endif %}</td>
-                    <td>
-                        {% if ticket.priority == 'High' %}
-                        <span style="background: #fee2e2; color: #dc2626; padding: 3px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">High</span>
-                        {% elif ticket.priority == 'Medium' %}
-                        <span style="background: #fef3c7; color: #d97706; padding: 3px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">Medium</span>
-                        {% else %}
-                        <span style="background: #dbeafe; color: #2563eb; padding: 3px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">Low</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if ticket.status == 'Open' %}
-                        <span style="background: #fef3c7; color: #d97706; padding: 3px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">{{ ticket.status }}</span>
-                        {% elif ticket.status == 'Resolved' %}
-                        <span style="background: #d1fae5; color: #059669; padding: 3px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">{{ ticket.status }}</span>
-                        {% else %}
-                        <span style="background: #f3f4f6; color: #6b7280; padding: 3px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">{{ ticket.status }}</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        <a href="/admin/tickets" class="btn btn-small" style="background: #dbeafe; color: #1d4ed8;">Manage</a>
-                    </td>
-                </tr>
-                {% else %}
-                <tr><td colspan="6" style="text-align: center; padding: 20px; color: #666;">No tickets yet. <a href="/admin/tickets">Go to Ticket Center →</a></td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
 </section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const dashboardData = {{ dashboard_data|tojson }};
+const palette = ['#EC4899','#14B8A6','#F59E0B','#6366F1','#22C55E','#EF4444','#0EA5E9'];
+let revenueChart;
+function makeRevenue(mode = 'weekly') {
+    const labels = mode === 'weekly' ? dashboardData.weekly_labels : dashboardData.monthly_labels;
+    const values = mode === 'weekly' ? dashboardData.weekly_revenue : dashboardData.monthly_revenue;
+    if (revenueChart) revenueChart.destroy();
+    revenueChart = new Chart(document.getElementById('revenueTrendChart'), {
+        type: 'line',
+        data: { labels, datasets: [{ label: 'Revenue', data: values, borderColor:'#14B8A6', backgroundColor:'rgba(20,184,166,.12)', tension:.42, fill:true, pointRadius:4 }] },
+        options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}} }
+    });
+}
+makeRevenue();
+weeklyBtn.onclick = () => { weeklyBtn.classList.add('active'); monthlyBtn.classList.remove('active'); makeRevenue('weekly'); };
+monthlyBtn.onclick = () => { monthlyBtn.classList.add('active'); weeklyBtn.classList.remove('active'); makeRevenue('monthly'); };
+new Chart(document.getElementById('statusDonutChart'), { type:'doughnut', data:{ labels:dashboardData.status_labels, datasets:[{ data:dashboardData.status_values, backgroundColor:palette }] }, options:{ responsive:true, maintainAspectRatio:false, cutout:'68%' } });
+new Chart(document.getElementById('categorySalesChart'), { type:'bar', data:{ labels:dashboardData.category_labels, datasets:[{ label:'Sales', data:dashboardData.category_values, backgroundColor:palette }] }, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}} } });
+new Chart(document.getElementById('topProductsChart'), { type:'bar', data:{ labels:dashboardData.top_product_labels, datasets:[{ label:'Units', data:dashboardData.top_product_values, backgroundColor:'#F59E0B' }] }, options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{x:{beginAtZero:true}} } });
+</script>
 {% endblock %}

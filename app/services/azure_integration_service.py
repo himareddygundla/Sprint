@@ -14,7 +14,7 @@ class AzureIntegrationService:
     
     def __init__(self):
         self.services = {
-            'openai': None,
+            'azure_openai': None,
             'blob_storage': None,
             'ml': None,
             'key_vault': None,
@@ -30,11 +30,11 @@ class AzureIntegrationService:
             from app.config import settings
             
             # Azure OpenAI
-            if hasattr(settings, 'azure_openai_key') and settings.azure_openai_key:
+            if settings.azure_openai_api_key and settings.azure_openai_endpoint and settings.azure_openai_deployment:
                 from openai import AzureOpenAI
-                self.services['openai'] = AzureOpenAI(
-                    api_key=settings.azure_openai_key,
-                    api_version="2023-12-01-preview",
+                self.services['azure_openai'] = AzureOpenAI(
+                    api_key=settings.azure_openai_api_key,
+                    api_version=settings.azure_openai_api_version,
                     azure_endpoint=settings.azure_openai_endpoint
                 )
             
@@ -88,16 +88,17 @@ class AzureIntegrationService:
             print(f"Azure initialization error: {e}")
     
     # Azure OpenAI Operations
-    def openai_chat_completion(self, messages: List[Dict], model: str = "gpt-4", 
+    def openai_chat_completion(self, messages: List[Dict], model: str = None,
                               temperature: float = 0.7, max_tokens: int = 1000) -> Dict[str, Any]:
         """Internal Azure OpenAI chat completion"""
         try:
-            client = self.services.get('openai')
+            from app.config import settings
+            client = self.services.get('azure_openai')
             if not client:
                 return {"error": "Azure OpenAI not configured"}
             
             response = client.chat.completions.create(
-                model=model,
+                model=model or settings.azure_openai_deployment,
                 messages=messages,
                 temperature=temperature,
                 max_tokens=max_tokens
@@ -116,15 +117,17 @@ class AzureIntegrationService:
         except Exception as e:
             return {"error": str(e)}
     
-    def openai_embeddings(self, texts: List[str], model: str = "text-embedding-ada-002") -> Dict[str, Any]:
+    def openai_embeddings(self, texts: List[str], model: str = None) -> Dict[str, Any]:
         """Internal Azure OpenAI embeddings"""
         try:
-            client = self.services.get('openai')
+            from app.config import settings
+            client = self.services.get('azure_openai')
             if not client:
                 return {"error": "Azure OpenAI not configured"}
             
+            deployment = model or settings.azure_openai_embedding_deployment or settings.azure_openai_deployment
             response = client.embeddings.create(
-                model=model,
+                model=deployment,
                 input=texts
             )
             

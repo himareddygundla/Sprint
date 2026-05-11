@@ -20,7 +20,19 @@ class ProductSearchService:
     
     def get_product_text(self, product: Product) -> str:
         """Create searchable text from product fields"""
-        return f"{product.name} {product.category} {product.description}"
+        return f"{product.name} {product.category} {product.subcategory or ''} {product.description} {product.colors or ''}"
+
+    def product_result(self, product: Product, score: float = 1.0) -> Dict[str, Any]:
+        return {
+            "id": product.id,
+            "name": product.name,
+            "category": product.category,
+            "subcategory": product.subcategory or "General",
+            "price": float(product.discount_price or product.price),
+            "stock": product.stock,
+            "sku": product.sku,
+            "similarity_score": score,
+        }
     
     def index_products(self, db: Session):
         """Index all products in ChromaDB"""
@@ -68,11 +80,18 @@ class ProductSearchService:
         if not self.chroma_enabled or not self.collection or not db:
             if db:
                 # Simple case-insensitive search on name and description
-                search_term = f"%{query}%"
-                return db.query(Product).filter(
-                    (Product.name.ilike(search_term)) | 
-                    (Product.description.ilike(search_term))
-                ).limit(n_results).all()
+                terms = [term for term in query.replace("-", " ").split() if term]
+                product_query = db.query(Product)
+                for term in terms:
+                    search_term = f"%{term}%"
+                    product_query = product_query.filter(
+                        (Product.name.ilike(search_term)) |
+                        (Product.category.ilike(search_term)) |
+                        (Product.subcategory.ilike(search_term)) |
+                        (Product.description.ilike(search_term)) |
+                        (Product.colors.ilike(search_term))
+                    )
+                return [self.product_result(product) for product in product_query.order_by(Product.popularity.desc(), Product.rating.desc()).limit(n_results).all()]
             return []
         
         if self.collection.count() == 0:

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>StyleHub AI Store</title>
+    <title>Fashion Hub Store</title>
     <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
 <body data-current-product-id="{{ current_product_id or '' }}" class="{% if user and user.is_admin %}with-admin-sidebar{% endif %}">
@@ -15,7 +15,7 @@
     <div class="sidebar-header" style="position: sticky; top: 0; padding: 20px; background: rgba(15,23,42,0.98); border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; gap: 12px; z-index: 10;">
         <span style="font-size: 1.8rem;">⚡</span>
         <div>
-            <h2 style="margin: 0; font-size: 1.1rem; font-weight: 700; color: white;">StyleHub AI</h2>
+            <h2 style="margin: 0; font-size: 1.1rem; font-weight: 700; color: white;">Fashion Hub</h2>
             <p style="margin: 0; font-size: 0.75rem; color: rgba(255,255,255,0.6);">Admin Control</p>
         </div>
     </div>
@@ -34,10 +34,6 @@
             <span>Analytics</span>
         </a>
 
-        <a href="/admin/documents" style="display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin: 2px 0; color: rgba(255,255,255,0.9); font-size: 0.9rem; border-radius: 6px; text-decoration: none;">
-            <span style="font-size: 1.1rem;">📑</span>
-            <span>Documents</span>
-        </a>
     </div>
 
     <!-- AI MODULES -->
@@ -178,7 +174,7 @@
 
     <header class="navbar glass-nav">
         <div class="container nav-inner">
-            <a href="/" class="brand">StyleHub<span>AI</span></a>
+            <a href="/" class="brand">Fashion<span>Hub</span></a>
             <nav>
                 {% if user and user.is_admin %}
                     <a href="/">🏠 Home</a>
@@ -186,6 +182,21 @@
                     <a href="/admin/analytics">📊 Analytics</a>
                 {% else %}
                     <a href="/">Home</a>
+                    <div class="nav-category-menu">
+                        <button class="nav-category-trigger" type="button">Categories</button>
+                        <div class="nav-mega-menu">
+                            {% for cat, icon in [
+                                ('Fashion','F'), ('Electronics','E'), ('Home & Living','H'), ('Skin Care','S'),
+                                ('Footwear','B'), ('Watches','W'), ('Accessories','A'), ('Grocery','G'),
+                                ('Sports','SP'), ('Kids Wear','K')
+                            ] %}
+                            <a href="/?category={{ cat }}" class="mega-category-item">
+                                <span>{{ icon }}</span>
+                                <strong>{{ cat }}</strong>
+                            </a>
+                            {% endfor %}
+                        </div>
+                    </div>
                     {% if user %}
                         <a href="/orders">My Orders</a>
                         <a href="/cart">Cart</a>
@@ -193,10 +204,15 @@
                         <a href="/profile">Profile</a>
                         <a href="/order-analytics">Analytics</a>
                         <a href="/alerts">Alerts</a>
-                        <a href="/documents">Docs</a>
                     {% endif %}
                 {% endif %}
             </nav>
+            {% if not (user and user.is_admin) %}
+            <form class="header-search" action="/" method="get" autocomplete="off">
+                <input id="headerProductSearch" name="q" value="{{ search_query or '' }}" placeholder="Search short top, jeans, wireless mouse..." />
+                <div id="headerSearchSuggestions" class="search-suggestions"></div>
+            </form>
+            {% endif %}
             <div class="nav-actions">
                 {% if user %}
                     <span class="welcome">{% if user.is_admin %}🔐 {% endif %}Hi, {{ user.name }}</span>
@@ -230,7 +246,7 @@
 
             <div id="chat-messages" class="chat-messages">
                 <div class="bot-msg">
-                    <div class="msg-title">StyleHub Assistant</div>
+                    <div class="msg-title">Fashion Hub Assistant</div>
                     <div class="msg-text">Hello! How can I help you today?</div>
                 </div>
             </div>
@@ -251,6 +267,42 @@
 
     <script src="/static/js/app.js"></script>
     <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const searchInput = document.getElementById('headerProductSearch');
+        const suggestions = document.getElementById('headerSearchSuggestions');
+        if (searchInput && suggestions) {
+            let searchTimer = null;
+            searchInput.addEventListener('input', function () {
+                clearTimeout(searchTimer);
+                const query = searchInput.value.trim();
+                if (query.length < 2) {
+                    suggestions.innerHTML = '';
+                    suggestions.classList.remove('visible');
+                    return;
+                }
+                searchTimer = setTimeout(async () => {
+                    try {
+                        const response = await fetch(`/api/products/search?q=${encodeURIComponent(query)}&limit=8`);
+                        const data = await response.json();
+                        suggestions.innerHTML = (data.products || []).map(product => `
+                            <a href="/product/${product.id}" class="suggestion-row">
+                                <img src="${product.thumbnail || product.image}" alt="${product.name}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ fallback_image or 'https://images.unsplash.com/photo-1483985988355-763728e1935b?q=80&w=900&h=900&auto=format&fit=crop' }}';">
+                                <span><strong>${product.name}</strong><small>${product.category} • ₹${Math.round(product.price)}</small></span>
+                            </a>
+                        `).join('') || '<div class="suggestion-empty">No products found</div>';
+                        suggestions.classList.add('visible');
+                    } catch (error) {
+                        suggestions.innerHTML = '<div class="suggestion-empty">Search is unavailable</div>';
+                        suggestions.classList.add('visible');
+                    }
+                }, 180);
+            });
+            document.addEventListener('click', event => {
+                if (!event.target.closest('.header-search')) suggestions.classList.remove('visible');
+            });
+        }
+    });
+
     document.addEventListener('DOMContentLoaded', function () {
         const body = document.body;
         const toggleBtn = document.getElementById('toggle-sidebar');

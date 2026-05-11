@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container" style="max-width: 1180px; margin-top: 40px;">
+    <style>
+        .settings-head{display:flex;justify-content:space-between;gap:18px;align-items:end;margin-bottom:24px}
+        .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+        .settings-card{background:rgba(255,255,255,.92);border:1px solid rgba(15,23,42,.08);border-radius:8px;padding:22px;box-shadow:0 12px 30px rgba(15,23,42,.08)}
+        .settings-card h2{margin:0 0 16px;font-size:1.15rem}
+        .field{margin-bottom:14px}
+        .field label{display:block;margin-bottom:6px;font-weight:600;color:#334155}
+        .field input,.field select{width:100%;padding:10px 12px;border:1px solid #dbe3ef;border-radius:6px;background:#fff}
+        .switch-row{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid #edf2f7}
+        .switch-row:last-child{border-bottom:0}
+        .switch-row small{display:block;color:#64748b;margin-top:3px}
+        .toast{display:none;margin-bottom:18px;padding:12px 14px;border-radius:6px;font-weight:600}
+        .toast.ok{display:block;background:#dcfce7;color:#166534}
+        .toast.err{display:block;background:#fee2e2;color:#991b1b}
+        @media(max-width:900px){.settings-grid{grid-template-columns:1fr}.settings-head{display:block}}
+    </style>
+
+    <div class="settings-head">
+        <div>
+            <span class="tag">Admin Settings</span>
+            <h1 style="margin:10px 0 6px;">Settings</h1>
+            <p style="margin:0;color:#64748b;">Store details, admin preferences, notifications, and profile settings.</p>
+        </div>
+        <a href="/admin/security" class="btn btn-outline">Open Security</a>
+    </div>
+
+    <div id="settingsToast" class="toast"></div>
+
+    <div class="settings-grid">
+        <section class="settings-card">
+            <h2>Profile Settings</h2>
+            <form data-endpoint="/api/admin/settings/profile">
+                <div class="field">
+                    <label for="profileName">Name</label>
+                    <input id="profileName" name="name" value="{{ user.name }}" required>
+                </div>
+                <div class="field">
+                    <label for="profileEmail">Email</label>
+                    <input id="profileEmail" value="{{ user.email }}" disabled>
+                </div>
+                <div class="field">
+                    <label for="profilePhone">Phone</label>
+                    <input id="profilePhone" name="phone" value="{{ user.phone or '' }}">
+                </div>
+                <button class="btn" type="submit">Save Profile</button>
+            </form>
+        </section>
+
+        <section class="settings-card">
+            <h2>Store Settings</h2>
+            <form data-endpoint="/api/admin/settings/sections/store">
+                <div class="field">
+                    <label for="storeName">Store Name</label>
+                    <input id="storeName" name="store_name" value="{{ settings_data.store.store_name }}" required>
+                </div>
+                <div class="field">
+                    <label for="supportEmail">Support Email</label>
+                    <input id="supportEmail" name="support_email" type="email" value="{{ settings_data.store.support_email }}">
+                </div>
+                <div class="field">
+                    <label for="currency">Currency</label>
+                    <select id="currency" name="currency">
+                        {% for currency in ["INR", "USD", "EUR", "GBP"] %}
+                        <option value="{{ currency }}" {% if settings_data.store.currency == currency %}selected{% endif %}>{{ currency }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="timezone">Timezone</label>
+                    <input id="timezone" name="timezone" value="{{ settings_data.store.timezone }}">
+                </div>
+                <div class="field">
+                    <label for="lowStock">Low Stock Threshold</label>
+                    <input id="lowStock" name="low_stock_threshold" type="number" min="0" value="{{ settings_data.store.low_stock_threshold }}">
+                </div>
+                <button class="btn" type="submit">Save Store Settings</button>
+            </form>
+        </section>
+
+        <section class="settings-card">
+            <h2>Admin Preferences</h2>
+            <form data-endpoint="/api/admin/settings/sections/preferences">
+                <div class="field">
+                    <label for="theme">Theme</label>
+                    <select id="theme" name="theme">
+                        {% for theme in ["system", "light", "dark"] %}
+                        <option value="{{ theme }}" {% if settings_data.preferences.theme == theme %}selected{% endif %}>{{ theme|title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="sidebarDefault">Sidebar Default</label>
+                    <select id="sidebarDefault" name="sidebar_default">
+                        {% for option in ["expanded", "collapsed"] %}
+                        <option value="{{ option }}" {% if settings_data.preferences.sidebar_default == option %}selected{% endif %}>{{ option|title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="dashboardDensity">Dashboard Density</label>
+                    <select id="dashboardDensity" name="dashboard_density">
+                        {% for option in ["comfortable", "compact"] %}
+                        <option value="{{ option }}" {% if settings_data.preferences.dashboard_density == option %}selected{% endif %}>{{ option|title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="refreshSeconds">Analytics Refresh Seconds</label>
+                    <input id="refreshSeconds" name="analytics_refresh_seconds" type="number" min="15" value="{{ settings_data.preferences.analytics_refresh_seconds }}">
+                </div>
+                <button class="btn" type="submit">Save Preferences</button>
+            </form>
+        </section>
+
+        <section class="settings-card">
+            <h2>Notification Settings</h2>
+            <form data-endpoint="/api/admin/settings/sections/notifications">
+                {% for name, label, hint in [
+                    ("email_alerts", "Email Alerts", "Send operational alerts to the configured admin email."),
+                    ("low_stock_alerts", "Low Stock Alerts", "Notify admins when inventory falls below threshold."),
+                    ("order_alerts", "Order Alerts", "Notify on new orders and fulfillment exceptions."),
+                    ("security_alerts", "Security Alerts", "Notify on security-sensitive account changes."),
+                    ("weekly_digest", "Weekly Digest", "Send a weekly summary of store and AI activity.")
+                ] %}
+                <label class="switch-row">
+                    <span><strong>{{ label }}</strong><small>{{ hint }}</small></span>
+                    <input type="checkbox" name="{{ name }}" {% if settings_data.notifications[name] %}checked{% endif %}>
+                </label>
+                {% endfor %}
+                <button class="btn" type="submit" style="margin-top:14px;">Save Notifications</button>
+            </form>
+        </section>
+    </div>
+</div>
+
+<script>
+(() => {
+    const toast = document.getElementById('settingsToast');
+    const showToast = (message, ok = true) => {
+        if (!toast) return;
+        toast.textContent = message;
+        toast.className = `toast ${ok ? 'ok' : 'err'}`;
+        window.setTimeout(() => { toast.className = 'toast'; }, 4000);
+    };
+
+    document.querySelectorAll('form[data-endpoint]').forEach(form => {
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            const button = form.querySelector('button[type="submit"]');
+            const payload = {};
+            new FormData(form).forEach((value, key) => { payload[key] = value; });
+            form.querySelectorAll('input[type="checkbox"]').forEach(input => { payload[input.name] = input.checked; });
+            if (button) button.disabled = true;
+            try {
+                const response = await fetch(form.dataset.endpoint, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.success === false) throw new Error(data.error || 'Save failed');
+                showToast(data.message || 'Settings saved');
+                if (payload.theme) localStorage.setItem('adminTheme', payload.theme);
+                if (payload.sidebar_default) localStorage.setItem('sidebarCollapsed', String(payload.sidebar_default === 'collapsed'));
+            } catch (error) {
+                showToast(error.message || 'Settings service is unavailable', false);
+            } finally {
+                if (button) button.disabled = false;
+            }
+        });
+    });
+})();
+</script>
+{% endblock %}
